@@ -28,6 +28,8 @@ interface Job {
   itemsProcessed: number;
   itemsCreated: number;
   itemsUpdated: number;
+  itemsSkipped?: number;
+  triggeredBy?: string | null;
   error: string | null;
   startedAt: string | null;
   finishedAt: string | null;
@@ -345,7 +347,9 @@ function SyncPage() {
                   <th>Job</th>
                   <th>Target</th>
                   <th>Status</th>
-                  <th className="num">Processed</th>
+                  <th className="num">Discovered</th>
+                  <th className="num adm-hide-sm">Imported</th>
+                  <th className="num adm-hide-sm">Skipped</th>
                   <th className="adm-hide-sm">Started</th>
                   <th className="adm-hide-sm">Finished</th>
                 </tr>
@@ -375,7 +379,12 @@ function SyncPage() {
                     <td className="num">
                       {j.scopeType === "bulk" ? `${j.itemsProcessed}/${j.itemsCreated}` : j.itemsProcessed}
                     </td>
-                    <td className="adm-hide-sm adm-muted">{formatDateTime(j.startedAt || j.createdAt)}</td>
+                    <td className="num adm-hide-sm">{j.scopeType === "bulk" ? j.itemsUpdated : j.itemsCreated + j.itemsUpdated}</td>
+                    <td className="num adm-hide-sm" title="Skipped or sent for review instead of overwriting">{j.itemsSkipped || 0}</td>
+                    <td className="adm-hide-sm adm-muted">
+                      {formatDateTime(j.startedAt || j.createdAt)}
+                      {j.triggeredBy && <div className="adm-row-sub">{j.triggeredBy}</div>}
+                    </td>
                     <td className="adm-hide-sm adm-muted">{formatDateTime(j.finishedAt)}</td>
                   </tr>
                 ))}

@@ -17,7 +17,8 @@
     "db:push": "prisma db push",
     "db:generate": "prisma generate",
     "db:studio": "prisma studio",
-    "postinstall": "prisma generate && node scripts/copy-maplibre-worker.mjs"
+    "postinstall": "prisma generate && node scripts/copy-maplibre-worker.mjs",
+    "backfill:cms": "ts-node --transpile-only --compiler-options \"{\\\"module\\\":\\\"CommonJS\\\",\\\"moduleResolution\\\":\\\"node\\\"}\" prisma/backfill-cms.ts"
   },
   "prisma": {
     "seed": "ts-node --compiler-options {\"module\":\"CommonJS\"} prisma/seed.ts"
