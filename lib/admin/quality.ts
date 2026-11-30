@@ -101,6 +101,33 @@ export interface ApprovalIssue {
   blocking: boolean;
 }
 
+export interface SpotForApproval {
+  name: string;
+  latitude: number;
+  longitude: number;
+  description: string | null;
+  shortDescription: string | null;
+  coverImageUrl: string | null;
+  destination: { id: number; status: string; isActive: boolean } | null;
+  imageCount: number;
+  categoryCount: number;
+}
+
+/** Pure check on an already-loaded spot (no queries). */
+export function approvalIssues(s: SpotForApproval): ApprovalIssue[] {
+  const issues: ApprovalIssue[] = [];
+  if (!s.name?.trim()) issues.push({ field: "name", message: "Name is missing", blocking: true });
+  if (!validCoords(s.latitude, s.longitude)) issues.push({ field: "coordinates", message: "Coordinates are missing or outside India", blocking: true });
+  if (!s.destination) issues.push({ field: "destination", message: "No destination", blocking: true });
+  else if (s.destination.status !== "APPROVED" || !s.destination.isActive)
+    issues.push({ field: "destination", message: "Its destination isn't published, so the spot won't be reachable from it", blocking: false });
+  if (!s.description?.trim() && !s.shortDescription?.trim()) issues.push({ field: "description", message: "Add a description", blocking: true });
+  if (!s.coverImageUrl && s.imageCount === 0) issues.push({ field: "cover", message: "Add a cover photo", blocking: true });
+  if (s.categoryCount === 0) issues.push({ field: "categories", message: "No categories — it won't appear in category filters", blocking: false });
+  if (s.imageCount < 2) issues.push({ field: "photos", message: "Fewer than 2 photos", blocking: false });
+  return issues;
+}
+
 export async function validateSpotForApproval(spotId: number): Promise<ApprovalIssue[]> {
   const s = await prisma.spot.findUnique({
     where: { id: spotId },
@@ -116,17 +143,7 @@ export async function validateSpotForApproval(spotId: number): Promise<ApprovalI
     },
   });
   if (!s) return [{ field: "spot", message: "Spot not found", blocking: true }];
-  const issues: ApprovalIssue[] = [];
-  if (!s.name?.trim()) issues.push({ field: "name", message: "Name is missing", blocking: true });
-  if (!validCoords(s.latitude, s.longitude)) issues.push({ field: "coordinates", message: "Coordinates are missing or outside India", blocking: true });
-  if (!s.destination) issues.push({ field: "destination", message: "No destination", blocking: true });
-  else if (s.destination.status !== "APPROVED" || !s.destination.isActive)
-    issues.push({ field: "destination", message: "Its destination isn't published, so the spot won't be reachable from it", blocking: false });
-  if (!s.description?.trim() && !s.shortDescription?.trim()) issues.push({ field: "description", message: "Add a description", blocking: true });
-  if (!s.coverImageUrl && s._count.images === 0) issues.push({ field: "cover", message: "Add a cover photo", blocking: true });
-  if (s._count.categories === 0) issues.push({ field: "categories", message: "No categories — it won't appear in category filters", blocking: false });
-  if (s._count.images < 2) issues.push({ field: "photos", message: "Fewer than 2 photos", blocking: false });
-  return issues;
+  return approvalIssues({ ...s, imageCount: s._count.images, categoryCount: s._count.categories });
 }
 
 export async function validateDestinationForApproval(destinationId: number): Promise<ApprovalIssue[]> {

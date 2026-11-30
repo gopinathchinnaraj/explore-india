@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ScrollText } from "lucide-react";
+import { RequirePermission } from "@/components/admin/AdminContext";
 import { api, Empty, formatDateTime, Loading, useToast } from "@/components/admin/ui";
 
 interface Log {
@@ -46,7 +47,15 @@ function describe(details: Record<string, unknown> | null) {
     .join(" · ");
 }
 
-export default function ActivityPage() {
+export default function ActivityPageGuarded() {
+  return (
+    <RequirePermission permission="logs.view">
+      <ActivityPage />
+    </RequirePermission>
+  );
+}
+
+function ActivityPage() {
   const toast = useToast();
   const [action, setAction] = useState("");
   const [actor, setActor] = useState("");

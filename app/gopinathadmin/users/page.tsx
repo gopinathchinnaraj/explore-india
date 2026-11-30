@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Check, Minus, Plus, ShieldCheck, UserMinus, UserPlus, Users } from "lucide-react";
+import { RequirePermission } from "@/components/admin/AdminContext";
 import { api, ConfirmDialog, Empty, Loading, Spinner, timeAgo, useToast } from "@/components/admin/ui";
 import { Field } from "@/components/admin/forms";
 import { ADMIN_ROLES, PERMISSIONS, ROLE_DESCRIPTIONS, ROLE_LABELS, roleHas, type AdminRole } from "@/lib/admin/permissions";
@@ -31,7 +32,15 @@ const PERM_LABELS: Record<string, string> = {
   "settings.manage": "Change settings",
 };
 
-export default function UsersPage() {
+export default function UsersPageGuarded() {
+  return (
+    <RequirePermission permission="users.manage">
+      <UsersPage />
+    </RequirePermission>
+  );
+}
+
+function UsersPage() {
   const toast = useToast();
   const [data, setData] = useState<{ users: U[]; me: string } | null>(null);
   const [adding, setAdding] = useState(false);

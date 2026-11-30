@@ -26,3 +26,16 @@ export function useAdmin() {
     can: (p: Permission) => Boolean(me?.permissions.includes(p)),
   };
 }
+
+/** Shown when someone opens a page their role can't use (the API refuses it anyway). */
+export function RequirePermission({ permission, children }: { permission: Permission; children: ReactNode }) {
+  const { me, can } = useAdmin();
+  if (can(permission)) return <>{children}</>;
+  return (
+    <div className="adm-page">
+      <div className="adm-alert warn">
+        Your role ({me?.role.replace(/_/g, " ").toLowerCase()}) can&apos;t open this page. A super admin can change your role in Users &amp; permissions.
+      </div>
+    </div>
+  );
+}

@@ -40,7 +40,8 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
   const place = await loadPlace(await searchParams).catch(() => null);
   if (!place) return {};
   const settings = await getSettings();
-  const title = place.seoTitle || (place.kind === "spot" ? `${place.name}, ${place.destination.name} | ${settings.siteName}` : `${place.name} travel guide | ${settings.siteName}`);
+  const where = place.kind === "spot" && place.destination.name !== place.name ? `, ${place.destination.name}` : "";
+  const title = place.seoTitle || (place.kind === "spot" ? `${place.name}${where} | ${settings.siteName}` : `${place.name} travel guide | ${settings.siteName}`);
   const description = place.seoDescription || clip(place.shortDescription || place.description, 160) || settings.defaultSeoDescription;
   const image = place.socialImageUrl || place.coverImageUrl || undefined;
   const canonical = place.canonicalUrl || (appUrl() ? `${appUrl()}/?${place.kind === "spot" ? "spot" : "dest"}=${place.slug}` : undefined);

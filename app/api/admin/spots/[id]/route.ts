@@ -11,7 +11,7 @@ import { requireAdminApi } from "@/lib/auth/api-guard";
 import { isSpotStatus } from "@/lib/services/spotStatusService";
 import { changeSpotStatus, updateSpot } from "@/lib/admin/spotAdmin";
 import { setCover } from "@/lib/admin/mediaAdmin";
-import { getSpotCompleteness, validateSpotForApproval } from "@/lib/admin/quality";
+import { approvalIssues, scoreSpot } from "@/lib/admin/quality";
 import { isStorageConfigured } from "@/lib/storage/objectStorage";
 import { bad, invalid, json, readJson, routeId, serverError } from "@/lib/admin/http";
 
@@ -24,11 +24,11 @@ export async function GET(_request: NextRequest, { params }: Ctx) {
   if (!spotId) return bad("Invalid spot id");
 
   try {
-    const [spot, jobs, completeness, issues, proposals, revisionCount, openReports] = await Promise.all([
+    const [spot, jobs, proposals, revisionCount, openReports] = await Promise.all([
       prisma.spot.findUnique({
         where: { id: spotId },
         include: {
-          destination: { select: { id: true, name: true, slug: true, state: { select: { name: true } }, country: { select: { name: true } }, district: { select: { name: true } } } },
+          destination: { select: { id: true, name: true, slug: true, status: true, isActive: true, state: { select: { name: true } }, country: { select: { name: true } }, district: { select: { name: true } } } },
           categories: { select: { category: { select: { id: true, name: true, slug: true, icon: true } } } },
           images: { orderBy: [{ isPrimary: "desc" }, { displayOrder: "asc" }, { id: "asc" }] },
           reviews: { orderBy: [{ reviewType: "asc" }, { publishedAt: { sort: "desc", nulls: "last" } }], take: 200 },
@@ -46,14 +46,20 @@ export async function GET(_request: NextRequest, { params }: Ctx) {
         },
       }),
       prisma.apiSyncJob.findMany({ where: { scopeType: "spot", scopeId: spotId }, orderBy: { createdAt: "desc" }, take: 30 }),
-      getSpotCompleteness(spotId),
-      validateSpotForApproval(spotId),
       prisma.contentProposal.findMany({ where: { entityType: "spot", entityId: spotId, status: "PENDING" }, orderBy: { createdAt: "desc" } }),
       prisma.contentRevision.count({ where: { entityType: "spot", entityId: spotId } }),
       prisma.userContentReport.count({ where: { spotId, status: "OPEN" } }),
     ]);
 
     if (!spot) return bad("Spot not found", 404);
+
+    // Computed from the rows already loaded — no extra round trips
+    const visibleReviews = spot.reviews.filter((r) => !r.isHidden).length;
+    const completeness = scoreSpot({
+      ...spot,
+      _count: { videos: spot._count.videos, reviews: visibleReviews, nearbyFrom: spot._count.nearbyFrom },
+    });
+    const issues = approvalIssues({ ...spot, imageCount: spot.images.length, categoryCount: spot.categories.length });
 
     return json({
       spot: {

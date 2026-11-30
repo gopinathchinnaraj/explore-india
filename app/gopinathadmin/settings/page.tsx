@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { CircleCheck, CircleX, Save } from "lucide-react";
+import { RequirePermission } from "@/components/admin/AdminContext";
 import { api, Loading, Spinner, useToast } from "@/components/admin/ui";
 import { Field, Section, Toggle } from "@/components/admin/forms";
 
@@ -29,7 +30,15 @@ const INTEGRATIONS: Array<[string, string, string]> = [
   ["syncKey", "Scheduled sync key (SYNC_SECRET_KEY)", "Optional — lets a cron job call the sync routes"],
 ];
 
-export default function SettingsPage() {
+export default function SettingsPageGuarded() {
+  return (
+    <RequirePermission permission="settings.manage">
+      <SettingsPage />
+    </RequirePermission>
+  );
+}
+
+function SettingsPage() {
   const toast = useToast();
   const [data, setData] = useState<{ settings: Settings; integrations: Record<string, boolean> } | null>(null);
   const [f, setF] = useState<Settings | null>(null);

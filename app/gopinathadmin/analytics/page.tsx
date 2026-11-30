@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ChartLine, Copy, Link2, Plus, ShieldCheck, Trash2 } from "lucide-react";
+import { RequirePermission } from "@/components/admin/AdminContext";
 import { api, compact, ConfirmDialog, Empty, Loading, Spinner, timeAgo, useToast } from "@/components/admin/ui";
 import { Field } from "@/components/admin/forms";
 import { BarList, DataTable, LineChart } from "@/components/admin/charts";
@@ -44,7 +45,15 @@ function campaignUrl(c: Pick<Campaign, "utmSource" | "utmMedium" | "utmCampaign"
   return u.toString();
 }
 
-export default function AnalyticsPage() {
+export default function AnalyticsPageGuarded() {
+  return (
+    <RequirePermission permission="analytics.view">
+      <AnalyticsPage />
+    </RequirePermission>
+  );
+}
+
+function AnalyticsPage() {
   const toast = useToast();
   const [days, setDays] = useState(30);
   const [report, setReport] = useState<Report | null>(null);
