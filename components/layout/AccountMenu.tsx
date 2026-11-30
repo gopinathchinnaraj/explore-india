@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Loader2, LogIn, LogOut } from "lucide-react";
+import { Loader2, LogIn, LogOut, MapPinPlus } from "lucide-react";
 import { authClient } from "@/lib/auth/client";
 
 function initials(name?: string | null, email?: string | null) {
@@ -82,6 +82,10 @@ export default function AccountMenu() {
             <div className="gs-account-email">{user.email}</div>
           </div>
           <div className="gs-account-sep" />
+          <Link href="/suggest" className="gs-account-item" role="menuitem" onClick={() => setOpen(false)}>
+            <MapPinPlus size={15} />
+            <span>Suggest a place</span>
+          </Link>
           <button className="gs-account-item" role="menuitem" onClick={onSignOut} disabled={signingOut}>
             {signingOut ? <Loader2 size={15} className="gs-account-spin" /> : <LogOut size={15} />}
             <span>{signingOut ? "Signing out…" : "Sign out"}</span>

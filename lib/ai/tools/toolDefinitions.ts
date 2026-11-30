@@ -12,7 +12,9 @@ export type ToolName =
   | "get_spot_details"
   | "get_nearby_spots"
   | "get_reviews"
-  | "get_videos";
+  | "get_videos"
+  | "get_destination_spots"
+  | "get_travel_information";
 
 export interface ToolDefinition {
   name: ToolName;
@@ -106,6 +108,23 @@ export const TOOL_DEFINITIONS: ToolDefinition[] = [
         required: false,
       },
       limit: { type: "number", description: "Max videos", required: false, min: 1, max: 10 },
+    },
+  },
+  {
+    name: "get_destination_spots",
+    description: "List the published spots inside one destination (by destination slug), optionally filtered by category.",
+    parameters: {
+      slug: { type: "string", description: "Destination slug (e.g. 'hampi')", required: true },
+      category: { type: "string", description: "Optional category name", required: false },
+      limit: { type: "number", description: "Max results (1–30)", required: false, min: 1, max: 30 },
+    },
+  },
+  {
+    name: "get_travel_information",
+    description:
+      "Get verified practical information for a spot: opening hours and entry fee (only when verified), best time to visit, typical visit duration, how to reach, accessibility, and stored facts with their sources.",
+    parameters: {
+      spot_id: { type: "number", description: "Spot ID", required: true },
     },
   },
 ];

@@ -65,6 +65,19 @@ export async function getSpotsForDestination(
   }));
 }
 
+
+/**
+ * Fields that must never reach the public API: admin identities, internal source
+ * stamps and scores. Unverified fees and hours are withheld so they aren't shown as fact.
+ */
+function toPublicSpot<T extends Record<string, unknown>>(s: T): T {
+  const { createdById: _c, updatedById: _u, fieldSources: _f, completenessScore: _s, discoveryScore: _d, ...rest } = s as Record<string, unknown>;
+  void _c; void _u; void _f; void _s; void _d;
+  if (!rest.entryFeeVerified) rest.entryFee = null;
+  if (!rest.openingHoursVerified) rest.openingHours = null;
+  return rest as T;
+}
+
 /**
  * Get a single spot by slug (full detail)
  */
@@ -84,14 +97,15 @@ export async function getSpotBySlug(slug: string): Promise<Spot | null> {
   if (!spot) return null;
 
   const s = spot as typeof spot & { lastSyncedAt?: Date | null };
-  return {
+  return toPublicSpot({
     ...s,
     destination: s.destination,
     categories: normalizeSpotCategories(s.categories),
     lastSyncedAt: s.lastSyncedAt?.toISOString() || null,
     createdAt: s.createdAt.toISOString(),
     updatedAt: s.updatedAt.toISOString(),
-  };
+  });
+
 }
 
 /**
@@ -113,14 +127,15 @@ export async function getSpotById(id: number): Promise<Spot | null> {
   if (!spot) return null;
 
   const s = spot as typeof spot & { lastSyncedAt?: Date | null };
-  return {
+  return toPublicSpot({
     ...s,
     destination: s.destination,
     categories: normalizeSpotCategories(s.categories),
     lastSyncedAt: s.lastSyncedAt?.toISOString() || null,
     createdAt: s.createdAt.toISOString(),
     updatedAt: s.updatedAt.toISOString(),
-  };
+  });
+
 }
 
 /**

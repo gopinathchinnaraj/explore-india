@@ -111,10 +111,13 @@ export async function getDestinationBySlug(slug: string): Promise<Destination | 
 
   if (!destination) return null;
 
+  // Admin identities and workflow fields stay out of the public API
+  const { createdById: _c, updatedById: _u, sourceType: _s, ...pub } = destination;
+  void _c; void _u; void _s;
   return {
-    ...destination,
+    ...pub,
     categories: normalizeCategories(destination.categories),
-  };
+  } as Destination;
 }
 
 /**
