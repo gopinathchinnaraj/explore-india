@@ -269,7 +269,11 @@ export async function syncSpotReviewsBestWorst(spotId: number, providedDataId?: 
 
     // Cap the spot at this balanced set: drop anything else stored earlier
     if (ids.length > 0) {
-      await prisma.spotReview.deleteMany({ where: { spotId, externalReviewId: { notIn: ids } } });
+      // Only provider reviews are rotated. Editorial notes, visitor reviews, and reviews an admin
+      // verified or hid are kept (a hidden review must stay stored so a re-sync can't resurrect it).
+      await prisma.spotReview.deleteMany({
+        where: { spotId, reviewType: "EXTERNAL", isVerified: false, isHidden: false, externalReviewId: { notIn: ids } },
+      });
     }
 
     const placeInfo = best.placeInfo ?? worst.placeInfo;

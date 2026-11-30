@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect } from "react";
 import { Sparkles, X, Send, Loader2, ExternalLink } from "lucide-react";
+import { track } from "@/lib/analytics/client";
 
 interface Message {
   id: string;
@@ -54,6 +55,7 @@ export default function AIAssistant({
 
   const sendMessage = async (question: string) => {
     if (!question.trim() || loading) return;
+    track("ai_query");
 
     const userMessage: Message = {
       id: `user-${Date.now()}`,

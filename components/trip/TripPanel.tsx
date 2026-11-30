@@ -1,7 +1,9 @@
 "use client";
 
-import { useState } from "react";
-import { X, Sparkles, ArrowUp, ArrowDown, Trash2, Wand2, Backpack, Route, LoaderCircle, Lightbulb, RotateCcw } from "lucide-react";
+import { useEffect, useState } from "react";
+import { track } from "@/lib/analytics/client";
+import { X, Sparkles, ArrowUp, ArrowDown, Trash2, Wand2, Backpack, Route, LoaderCircle, Lightbulb, RotateCcw, Plus } from "lucide-react";
+import { tripStore } from "@/lib/tripStore";
 import SmartImage from "@/components/common/SmartImage";
 import { primaryCategory } from "@/lib/categories";
 import type { MapSpot } from "@/types/spot";
@@ -73,6 +75,7 @@ export default function TripPanel({
   }
 
   async function planWithAI() {
+    track("itinerary_create", { value: String(stops.length) });
     setPlanning(true);
     setError(null);
     try {
@@ -245,6 +248,7 @@ export default function TripPanel({
               </div>
             </div>
             {error && <div className="gs-trip-error">{error}</div>}
+            <TripSuggestions stopIds={stops.map((s) => s.id)} />
           </>
         )}
       </div>
@@ -258,5 +262,62 @@ export default function TripPanel({
         </div>
       )}
     </aside>
+  );
+}
+
+interface Suggestion {
+  id: number;
+  name: string;
+  coverImageUrl: string | null;
+  destination: { name: string };
+  reasons: string[];
+}
+
+/** "You might also like" — ranked from published data based on the stops already saved. */
+function TripSuggestions({ stopIds }: { stopIds: number[] }) {
+  const key = stopIds.join(",");
+  const [data, setData] = useState<{ key: string; items: Suggestion[] } | null>(null);
+  useEffect(() => {
+    if (!key) return;
+    let ignore = false;
+    const t = setTimeout(() => {
+      fetch(`/api/recommendations?spotIds=${key}&limit=4`)
+        .then((r) => r.json())
+        .then((d) => !ignore && setData({ key, items: d.recommendations || [] }))
+        .catch(() => {});
+    }, 400);
+    return () => {
+      ignore = true;
+      clearTimeout(t);
+    };
+  }, [key]);
+  const items = data?.key === key ? data.items : [];
+  if (!items.length) return null;
+  return (
+    <div className="gs-trip-options">
+      <div className="gs-trip-label">You might also like</div>
+      <ol className="gs-trip-list">
+        {items.map((r) => (
+          <li key={r.id}>
+            <div className="gs-trip-stop">
+              <div className="gs-trip-main" style={{ cursor: "default" }}>
+                <div className="gs-trip-thumb">
+                  <SmartImage sources={[r.coverImageUrl]} alt={r.name} width={120} />
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  <div className="gs-trip-name">{r.name}</div>
+                  <div className="gs-trip-sub">{r.reasons[0] || r.destination.name}</div>
+                </div>
+              </div>
+              <div className="gs-trip-actions">
+                <button className="gs-icon-btn" onClick={() => tripStore.toggle(r.id)} aria-label={`Add ${r.name} to trip`}>
+                  <Plus size={14} />
+                </button>
+              </div>
+            </div>
+          </li>
+        ))}
+      </ol>
+    </div>
   );
 }

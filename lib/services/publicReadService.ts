@@ -58,7 +58,7 @@ export async function getMapSpots(): Promise<MapSpot[]> {
 export async function getPublicSpotPhotos(spotId: number, limit = 30) {
   const images = await prisma.spotImage.findMany({
     where: { spotId },
-    orderBy: [{ isPrimary: "desc" }, { id: "asc" }],
+    orderBy: [{ isPrimary: "desc" }, { displayOrder: "asc" }, { id: "asc" }],
     take: limit,
   });
   return {
@@ -69,6 +69,8 @@ export async function getPublicSpotPhotos(spotId: number, limit = 30) {
       imageUrl: sizedImageUrl(img.imageUrl, 1600, 1200) || img.imageUrl,
       thumbnailUrl: sizedImageUrl(img.thumbnailUrl || img.imageUrl, 600, 450) || img.imageUrl,
       caption: img.caption,
+      altText: img.altText,
+      attribution: img.attribution,
       sourceUrl: img.sourceUrl,
       isPrimary: img.isPrimary,
       createdAt: img.createdAt.toISOString(),
@@ -93,8 +95,9 @@ function reviewOrder(sort: ReviewSortOrder) {
 
 export async function getPublicSpotReviews(spotId: number, sort: ReviewSortOrder = "relevant", limit = 20) {
   const [reviews, agg] = await Promise.all([
-    prisma.spotReview.findMany({ where: { spotId }, orderBy: reviewOrder(sort), take: limit }),
-    prisma.spotReview.aggregate({ where: { spotId }, _avg: { rating: true }, _count: { id: true } }),
+    prisma.spotReview.findMany({ where: { spotId, isHidden: false }, orderBy: reviewOrder(sort), take: limit }),
+    // Only real reviews (visitor + external) count towards the average; editor notes and AI summaries never do
+    prisma.spotReview.aggregate({ where: { spotId, isHidden: false, reviewType: { in: ["VISITOR", "EXTERNAL"] } }, _avg: { rating: true }, _count: { id: true } }),
   ]);
   return {
     reviews: reviews.map((r) => ({
@@ -111,7 +114,7 @@ export async function getPublicSpotReviews(spotId: number, sort: ReviewSortOrder
 export async function getPublicSpotVideos(spotId: number, limit = 12) {
   const videos = await prisma.spotVideo.findMany({
     where: { spotId },
-    orderBy: [{ relevanceScore: { sort: "desc", nulls: "last" } }, { viewCount: { sort: "desc", nulls: "last" } }],
+    orderBy: [{ isFeatured: "desc" }, { displayOrder: "asc" }, { relevanceScore: { sort: "desc", nulls: "last" } }, { viewCount: { sort: "desc", nulls: "last" } }],
     take: limit,
   });
   return {
@@ -195,7 +198,7 @@ export async function getPublicDestinationReviews(destinationId: number, limit =
     }),
     spotIds.length
       ? prisma.spotReview.findMany({
-          where: { spotId: { in: spotIds } },
+          where: { spotId: { in: spotIds }, isHidden: false, reviewType: { in: ["VISITOR", "EXTERNAL"] } },
           orderBy: [{ publishedAt: { sort: "desc", nulls: "last" } }, { id: "desc" }],
           take: limit,
         })

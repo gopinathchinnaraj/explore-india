@@ -74,6 +74,12 @@ export class ToolExecutor {
       case "get_videos":
         return this.getVideos(args);
 
+      case "get_destination_spots":
+        return this.getDestinationSpots(args);
+
+      case "get_travel_information":
+        return this.getTravelInformation(args);
+
       default:
         throw new Error(`Unknown tool: ${toolName}`);
     }
@@ -202,6 +208,8 @@ export class ToolExecutor {
     const result = await getPublicSpotReviews(spotId, sort, limit);
     // Return only what the AI needs — not raw DB records
     return result.reviews.map((r) => ({
+      // VISITOR / EXTERNAL are genuine reviews; EDITORIAL is the site's own note — never present it as a visitor's
+      type: r.reviewType,
       authorName: r.authorName,
       rating: r.rating,
       text: r.reviewText?.slice(0, 300),
@@ -223,4 +231,59 @@ export class ToolExecutor {
     }));
   }
 
+
+  private async getDestinationSpots(args: Record<string, unknown>) {
+    const slug = String(args.slug).trim().toLowerCase();
+    const limit = typeof args.limit === "number" ? args.limit : 15;
+    const category = typeof args.category === "string" ? args.category.trim() : "";
+    const destination = await prisma.destination.findFirst({ where: { slug, isActive: true, status: "APPROVED" }, select: { id: true, name: true } });
+    if (!destination) return { error: `Destination "${slug}" not found` };
+    const spots = await prisma.spot.findMany({
+      where: {
+        destinationId: destination.id,
+        status: "APPROVED",
+        isActive: true,
+        ...(category ? { categories: { some: { category: { name: { equals: category, mode: "insensitive" } } } } } : {}),
+      },
+      orderBy: [{ isFeatured: "desc" }, { discoveryScore: { sort: "desc", nulls: "last" } }, { rating: { sort: "desc", nulls: "last" } }],
+      take: limit,
+      select: { id: true, name: true, slug: true, rating: true, shortDescription: true, visitDurationMinutes: true, categories: { select: { category: { select: { name: true } } } } },
+    });
+    return {
+      destination: destination.name,
+      spots: spots.map((s) => ({ ...s, categories: s.categories.map((c) => c.category.name) })),
+    };
+  }
+
+  private async getTravelInformation(args: Record<string, unknown>) {
+    const spotId = Number(args.spot_id);
+    const s = await prisma.spot.findFirst({
+      where: { id: spotId, status: "APPROVED", isActive: true },
+      select: {
+        name: true,
+        openingHours: true,
+        openingHoursVerified: true,
+        entryFee: true,
+        entryFeeVerified: true,
+        bestTimeToVisit: true,
+        visitDurationMinutes: true,
+        howToReach: true,
+        accessibilityInfo: true,
+        facts: { where: { NOT: { factType: { startsWith: "ai_" } } }, select: { factType: true, title: true, content: true, source: true }, take: 10 },
+      },
+    });
+    if (!s) return { error: "Spot not found or not published" };
+    return {
+      name: s.name,
+      // Unverified hours and fees are withheld so they can't be repeated as fact
+      openingHours: s.openingHoursVerified ? s.openingHours : null,
+      entryFee: s.entryFeeVerified ? s.entryFee : null,
+      bestTimeToVisit: s.bestTimeToVisit,
+      visitDurationMinutes: s.visitDurationMinutes,
+      howToReach: s.howToReach,
+      accessibility: s.accessibilityInfo,
+      facts: s.facts.map((f) => ({ type: f.factType, title: f.title, content: f.content.slice(0, 500), source: f.source })),
+      note: "Fields that are null are unknown — say so rather than guessing.",
+    };
+  }
 }

@@ -26,7 +26,9 @@ export async function getNearbyContext(
   const nearby = await prisma.spotNearby.findMany({
     where: {
       spotId,
+      isExcluded: false,
       distanceMeters: { lte: radiusKm * 1000 },
+      nearbySpot: { isActive: true, status: "APPROVED" },
     },
     include: {
       nearbySpot: {

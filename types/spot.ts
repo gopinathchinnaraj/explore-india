@@ -56,6 +56,8 @@ export interface SpotReview {
   publishedAt: string | null;
   reviewUrl: string | null;
   fetchedAt: string;
+  /** VISITOR | EXTERNAL | EDITORIAL | AI_SUMMARY */
+  reviewType?: string;
 }
 
 export interface SpotVideo {

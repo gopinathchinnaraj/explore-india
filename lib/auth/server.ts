@@ -1,5 +1,7 @@
 import { createNeonAuth } from "@neondatabase/auth/next/server";
-import { isUserAdmin, type AuthUser } from "./admin";
+import prisma from "@/lib/db/prisma";
+import { bootstrapAdminRole, type AuthUser } from "./admin";
+import { isAdminRole, permissionsFor, type AdminRole, type Permission } from "@/lib/admin/permissions";
 
 export const auth = createNeonAuth({
   baseUrl: process.env.NEON_AUTH_BASE_URL!,
@@ -20,29 +22,87 @@ export async function getCurrentUser(): Promise<AuthUser | null> {
   }
 }
 
+/** Who is acting in the admin — recorded on activity logs, revisions and content. */
+export interface AdminActor {
+  id: string | null;
+  email: string | null;
+  name: string | null;
+  role: AdminRole;
+}
+
+// Avoid writing lastSeenAt on every request
+const seenRecently = new Map<string, number>();
+
 /**
- * Server-side helper to fetch current session and verify admin authorization.
- * Returns { authenticated, isAdmin, user, session }.
+ * Resolve the admin role for a signed-in user.
+ * Configuration (ADMIN_EMAILS / Neon role) wins; otherwise an active AdminUser row
+ * whose email matches a *verified* account grants its role.
  */
-export async function getAdminSession() {
+async function resolveRole(user: AuthUser): Promise<AdminRole | null> {
+  const bootstrap = bootstrapAdminRole(user);
+  if (!user.email) return bootstrap;
+  const email = user.email.trim().toLowerCase();
+
+  let row: { id: number; role: string; isActive: boolean; authUserId: string | null } | null = null;
+  try {
+    row = await prisma.adminUser.findUnique({ where: { email }, select: { id: true, role: true, isActive: true, authUserId: true } });
+  } catch (err) {
+    console.error("AdminUser lookup failed:", err);
+  }
+
+  // Bootstrap admins get a row so they appear in Users & Permissions
+  if (bootstrap && !row) {
+    try {
+      row = await prisma.adminUser.create({
+        data: { email, name: user.name ?? null, role: bootstrap, authUserId: user.id ?? null },
+        select: { id: true, role: true, isActive: true, authUserId: true },
+      });
+    } catch {
+      // created concurrently — fine
+    }
+  }
+
+  const now = Date.now();
+  if (row && (seenRecently.get(email) ?? 0) < now - 5 * 60_000) {
+    seenRecently.set(email, now);
+    prisma.adminUser
+      .update({ where: { id: row.id }, data: { lastSeenAt: new Date(), ...(user.id && !row.authUserId ? { authUserId: user.id } : {}) } })
+      .catch(() => {});
+  }
+
+  if (bootstrap) return bootstrap;
+  if (row && row.isActive && user.emailVerified === true && isAdminRole(row.role)) return row.role;
+  return null;
+}
+
+/**
+ * Server-side helper to fetch the current session and its admin authorization.
+ * Returns { authenticated, isAdmin, user, actor, permissions }.
+ */
+export async function getAdminSession(): Promise<{
+  authenticated: boolean;
+  isAdmin: boolean;
+  user: AuthUser | null;
+  actor: AdminActor | null;
+  permissions: Permission[];
+}> {
   try {
     const result = await auth.getSession();
-    const data = result?.data;
-    const user = data?.user as AuthUser | undefined;
+    const user = result?.data?.user as AuthUser | undefined;
+    if (!user) return { authenticated: false, isAdmin: false, user: null, actor: null, permissions: [] };
 
-    if (!user) {
-      return { authenticated: false, isAdmin: false, user: null, session: null };
-    }
+    const role = await resolveRole(user);
+    if (!role) return { authenticated: true, isAdmin: false, user, actor: null, permissions: [] };
 
-    const admin = isUserAdmin(user);
     return {
       authenticated: true,
-      isAdmin: admin,
+      isAdmin: true,
       user,
-      session: data?.session ?? null,
+      actor: { id: user.id ?? null, email: user.email ?? null, name: user.name ?? null, role },
+      permissions: permissionsFor(role),
     };
   } catch (error) {
     console.error("Error retrieving admin session:", error);
-    return { authenticated: false, isAdmin: false, user: null, session: null };
+    return { authenticated: false, isAdmin: false, user: null, actor: null, permissions: [] };
   }
 }

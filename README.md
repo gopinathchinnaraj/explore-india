@@ -278,6 +278,39 @@ users with the appropriate admin role.
     link in the UI is not sufficient.
 -   Do not store plain-text passwords in application tables.
 
+### Admin roles
+
+| Role | Can do |
+|---|---|
+| Super admin | Everything, including users & permissions |
+| Admin | Content, publishing, SerpApi sync, analytics, settings |
+| Content editor | Create and edit content (cannot publish) |
+| Content reviewer | Edit, review and publish content |
+| Analyst | View analytics only |
+
+Verified emails listed in `ADMIN_EMAILS`, or a Neon Auth role of
+`superadmin`, are super admins. A Neon Auth role of `admin` is an Admin.
+Super admins grant other roles by email in the admin's *Users &
+permissions* page; access starts once that person signs in with a
+verified email.
+
+### Server environment
+
+| Variable | Needed for |
+|---|---|
+| `DATABASE_URL` | PostgreSQL (required) |
+| `NEON_AUTH_BASE_URL`, `NEON_AUTH_COOKIE_SECRET` | Sign-in (required) |
+| `ADMIN_EMAILS` | Bootstrap super admins |
+| `NEXT_PUBLIC_MAPTILER_KEY` | Map tiles and place search in the admin location picker |
+| `S3_ENDPOINT`, `S3_REGION`, `S3_BUCKET`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PUBLIC_BASE_URL` | Photo uploads (any S3-compatible storage, e.g. Cloudflare R2). Without them, photos can still be added by link |
+| `SERPAPI_API_KEY` | Optional — discovery and refresh |
+| `OPENAI_API_KEY` | Optional — AI assist, translations, travel assistant |
+| `NEXT_PUBLIC_APP_URL` | Canonical URLs and sitemap |
+
+After pulling the CMS schema changes, run `npm run db:push` and then
+`npm run backfill:cms` once to tag existing photo sources and compute
+completeness scores.
+
 ## 🛣️ Roadmap
 
 -   [ ] Improve search across destinations and individual spots.

@@ -181,6 +181,49 @@ export async function validateItinerary(
     }
   }
 
+  // ── 7. Spots must be real, published, and fit known opening hours ─────────
+  if (spotIds.length > 0) {
+    const known = await prisma.spot.findMany({
+      where: { id: { in: spotIds } },
+      select: { id: true, name: true, status: true, isActive: true, openingHours: true, openingHoursVerified: true, visitDurationMinutes: true },
+    });
+    const byId = new Map(known.map((k) => [k.id, k]));
+    for (const day of plan.itinerary) {
+      for (const item of day.items) {
+        const s = byId.get(item.spot_id);
+        if (!s || s.status !== "APPROVED" || !s.isActive) {
+          issues.push({
+            severity: "error",
+            code: "UNKNOWN_SPOT",
+            message: `"${item.name}" (id ${item.spot_id}) is not a published spot in the database.`,
+            suggested_action: "Use only spots returned by the tools, with their exact ids.",
+          });
+          continue;
+        }
+        if (s.openingHoursVerified && s.openingHours && item.start_time) {
+          const window = parseOpeningWindow(s.openingHours);
+          const start = parseTime(item.start_time);
+          if (window && (start < window.open || start + (item.duration_minutes || 60) > window.close)) {
+            issues.push({
+              severity: "warning",
+              code: "OUTSIDE_OPENING_HOURS",
+              message: `Day ${day.day}: "${s.name}" is scheduled at ${item.start_time}, but its verified hours are ${s.openingHours}.`,
+              suggested_action: "Move this visit inside the opening hours.",
+            });
+          }
+        }
+        if (s.visitDurationMinutes && item.duration_minutes && item.duration_minutes < s.visitDurationMinutes * 0.5) {
+          issues.push({
+            severity: "warning",
+            code: "TOO_SHORT_VISIT",
+            message: `Day ${day.day}: ${item.duration_minutes} min at "${s.name}" is much shorter than the recommended ${s.visitDurationMinutes} min.`,
+            suggested_action: "Allow more time or drop another stop that day.",
+          });
+        }
+      }
+    }
+  }
+
   const hasErrors = issues.some((i) => i.severity === "error");
 
   return {
@@ -244,4 +287,20 @@ export function parseItineraryOutput(raw: string): ItineraryPlan | null {
   } catch {
     return null;
   }
+}
+
+/** First "6 am – 6 pm" / "09:00-17:30" style range in an opening-hours string, in minutes. */
+function parseOpeningWindow(text: string): { open: number; close: number } | null {
+  const m = text.toLowerCase().match(/(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)?\s*(?:–|-|to)\s*(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)?/);
+  if (!m) return null;
+  const toMin = (h: string, mm: string | undefined, ap: string | undefined) => {
+    let hour = Number(h) % 24;
+    if (ap === "pm" && hour < 12) hour += 12;
+    if (ap === "am" && hour === 12) hour = 0;
+    return hour * 60 + (mm ? Number(mm) : 0);
+  };
+  const open = toMin(m[1], m[2], m[3]);
+  let close = toMin(m[4], m[5], m[6]);
+  if (close <= open) close += 12 * 60; // "6 – 6 pm" style
+  return close > open ? { open, close: Math.min(close, 24 * 60) } : null;
 }

@@ -29,6 +29,8 @@ import { imageIdentity } from "@/lib/media/image";
 import { youtubeSearchUrl } from "@/lib/media/youtube";
 import { primaryCategory, categoryStyle } from "@/lib/categories";
 import type { MapSpot, SpotPhoto, SpotReview, SpotVideo, NearbySpot, ReviewSortOrder } from "@/types/spot";
+import { track } from "@/lib/analytics/client";
+import ReportProblem from "./ReportProblem";
 
 type Tab = "overview" | "photos" | "reviews" | "videos" | "nearby";
 
@@ -47,6 +49,59 @@ interface SpotDetail {
   address: string | null;
   discoverySource: string;
   isVerified: boolean;
+  shortDescription?: string | null;
+  entryFee?: string | null;
+  openingHours?: string | null;
+  bestTimeToVisit?: string | null;
+  visitDurationMinutes?: number | null;
+  accessibilityInfo?: string | null;
+  howToReach?: string | null;
+  contactPhone?: string | null;
+  website?: string | null;
+  aiReviewSummary?: { text: string; updatedAt: string } | null;
+}
+
+function visitDurationLabel(min: number) {
+  if (min >= 480) return "A full day";
+  if (min >= 240) return "Half a day";
+  if (min >= 60) return `About ${Math.round(min / 60)} hour${Math.round(min / 60) > 1 ? "s" : ""}`;
+  return `About ${min} minutes`;
+}
+
+/** Verified practical info added by editors. Only filled fields are shown. */
+function PlanYourVisit({ d }: { d: SpotDetail }) {
+  const items: Array<[string, string]> = [];
+  if (d.openingHours) items.push(["Opening hours", d.openingHours]);
+  if (d.entryFee) items.push(["Entry fee", d.entryFee]);
+  if (d.bestTimeToVisit) items.push(["Best time to visit", d.bestTimeToVisit]);
+  if (d.visitDurationMinutes) items.push(["Time needed", visitDurationLabel(d.visitDurationMinutes)]);
+  if (d.howToReach) items.push(["How to reach", d.howToReach]);
+  if (d.accessibilityInfo) items.push(["Accessibility", d.accessibilityInfo]);
+  if (d.contactPhone) items.push(["Phone", d.contactPhone]);
+  if (!items.length && !d.website) return null;
+  return (
+    <div className="gs-section">
+      <h3 className="gs-section-title">Plan your visit</h3>
+      <dl className="gs-visit">
+        {items.map(([k, v]) => (
+          <div key={k} className="gs-visit-item">
+            <dt>{k}</dt>
+            <dd>{v}</dd>
+          </div>
+        ))}
+        {d.website && (
+          <div className="gs-visit-item">
+            <dt>Website</dt>
+            <dd>
+              <a href={d.website} target="_blank" rel="noopener noreferrer">
+                {d.website.replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")}
+              </a>
+            </dd>
+          </div>
+        )}
+      </dl>
+    </div>
+  );
 }
 
 function formatCount(n: number | null | undefined) {
@@ -98,6 +153,7 @@ export default function SpotPanel({ spot, onClose, onSelectSpot, onSelectDestina
   // The parent keys this panel by spot slug, so state starts fresh for each spot.
   useEffect(() => {
     let cancelled = false;
+    track("spot_view", { spotId: spot.id, destinationId: spot.destination.id });
     const get = (path: string) => fetch(`/api/spots/${spot.slug}${path}`).then((r) => r.json());
     get("").then((d) => !cancelled && setDetail(d.spot || null)).catch(() => {});
     get("/photos?limit=40").then((d) => !cancelled && setPhotos(d.photos || [])).catch(() => !cancelled && setPhotos([]));
@@ -106,7 +162,7 @@ export default function SpotPanel({ spot, onClose, onSelectSpot, onSelectDestina
     return () => {
       cancelled = true;
     };
-  }, [spot.slug]);
+  }, [spot.slug, spot.id, spot.destination.id]);
 
   useEffect(() => {
     let cancelled = false;
@@ -243,6 +299,8 @@ export default function SpotPanel({ spot, onClose, onSelectSpot, onSelectDestina
               )}
             </div>
 
+            {detail && <PlanYourVisit d={detail} />}
+
             <div className="gs-section">
               <div className="gs-facts">
                 {(detail?.address || spot.address) && (
@@ -375,6 +433,14 @@ export default function SpotPanel({ spot, onClose, onSelectSpot, onSelectDestina
                 </button>
               ))}
             </div>
+            {detail?.aiReviewSummary && (
+              <div className="gs-ai-summary" style={{ marginTop: 12 }}>
+                <strong>
+                  <Sparkles size={12} /> AI summary of reviews
+                </strong>
+                {detail.aiReviewSummary.text}
+              </div>
+            )}
             {reviews === null ? (
               <div className="gs-skel" style={{ height: 80, marginTop: 12 }} />
             ) : reviews.length === 0 ? (
@@ -392,7 +458,7 @@ export default function SpotPanel({ spot, onClose, onSelectSpot, onSelectDestina
             ) : videos.length === 0 ? (
               <Empty icon={<PlayCircle size={26} />} text="No travel videos saved for this place yet." />
             ) : (
-              <VideoList videos={videos} />
+              <VideoList videos={videos} spotId={spot.id} />
             )}
             {videos !== null && (
               <a className="gs-yt-btn" href={youtubeUrl} target="_blank" rel="noopener noreferrer">
@@ -429,6 +495,9 @@ export default function SpotPanel({ spot, onClose, onSelectSpot, onSelectDestina
           ) : (
             <span>Ratings, photos and reviews come from Google Maps; videos from YouTube. Information may change — check before you travel.</span>
           )}
+        </div>
+        <div className="gs-section" style={{ paddingTop: 0 }}>
+          <ReportProblem spotId={spot.id} placeName={spot.name} />
         </div>
       </div>
 
@@ -506,7 +575,16 @@ function ReviewItem({ r }: { r: SpotReview }) {
           )}
         </div>
         <div style={{ minWidth: 0 }}>
-          <div style={{ fontWeight: 650, fontSize: 13.5 }}>{r.authorName || "Google user"}</div>
+          <div style={{ fontWeight: 650, fontSize: 13.5 }}>
+            {r.authorName || (r.source === "google_maps" ? "Google user" : "Visitor")}
+            {r.reviewType === "EDITORIAL" ? (
+              <span className="gs-review-label editorial">Editor&apos;s note</span>
+            ) : r.reviewType === "VISITOR" ? (
+              <span className="gs-review-label">Explore India visitor</span>
+            ) : r.source && r.source !== "google_maps" ? (
+              <span className="gs-review-label">via {r.source.replace(/_/g, " ")}</span>
+            ) : null}
+          </div>
           <div style={{ fontSize: 12, color: "var(--gs-muted)", display: "flex", gap: 6, alignItems: "center" }}>
             {r.rating ? <Stars rating={r.rating} /> : null}
             {r.publishedAt ? <span>{timeAgo(r.publishedAt)}</span> : null}
@@ -527,7 +605,7 @@ function ReviewItem({ r }: { r: SpotReview }) {
   );
 }
 
-function VideoList({ videos }: { videos: SpotVideo[] }) {
+function VideoList({ videos, spotId }: { videos: SpotVideo[]; spotId: number }) {
   const [playing, setPlaying] = useState<string | null>(null);
   return (
     <>
@@ -548,6 +626,7 @@ function VideoList({ videos }: { videos: SpotVideo[] }) {
           href={v.videoUrl}
           onClick={(e) => {
             e.preventDefault();
+            track("video_click", { spotId, value: v.videoId });
             setPlaying(v.videoId);
           }}
         >

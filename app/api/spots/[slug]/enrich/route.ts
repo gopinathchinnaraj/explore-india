@@ -11,7 +11,7 @@ export async function POST(
   _request: NextRequest,
   { params }: { params: Promise<{ slug: string }> }
 ) {
-  const guard = await requireAdminApi();
+  const guard = await requireAdminApi("sync.run");
   if (!guard.authorized) return guard.response;
 
   const { slug } = await params;
