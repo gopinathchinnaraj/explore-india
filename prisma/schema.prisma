@@ -61,6 +61,9 @@ model Category {
   slug                  String                @unique
   icon                  String? // Lucide icon name or emoji
   description           String?
+  color                 String?
+  sortOrder             Int                   @default(0)
+  isActive              Boolean               @default(true)
   createdAt             DateTime              @default(now())
   destinationCategories DestinationCategory[]
   spotCategories        SpotCategory[]
@@ -69,37 +72,51 @@ model Category {
 // ─── Destinations (broad travel areas: Hampi, Coorg, Gokarna …) ──────────────
 
 model Destination {
-  id            Int      @id @default(autoincrement())
-  name          String
-  slug          String   @unique
-  description   String?  @db.Text
-  countryId     Int
-  stateId       Int
-  districtId    Int?
-  latitude      Float
-  longitude     Float
-  address       String?
-  rating        Float?
-  reviewCount   Int?
-  coverImageUrl String?
-  isActive      Boolean  @default(true)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  id               Int      @id @default(autoincrement())
+  name             String
+  slug             String   @unique
+  description      String?  @db.Text
+  countryId        Int
+  stateId          Int
+  districtId       Int?
+  latitude         Float
+  longitude        Float
+  address          String?
+  rating           Float?
+  reviewCount      Int?
+  coverImageUrl    String?
+  isActive         Boolean  @default(true)
+  // ─── CMS fields ───
+  shortDescription String?
+  region           String? // city or region name
+  isFeatured       Boolean  @default(false)
+  /// DRAFT | PENDING_REVIEW | APPROVED | REJECTED | ARCHIVED — public only when APPROVED + isActive
+  status           String   @default("APPROVED")
+  sourceType       String   @default("MANUAL")
+  seoTitle         String?
+  seoDescription   String?
+  canonicalUrl     String?
+  socialImageUrl   String?
+  createdById      String?
+  updatedById      String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
-  country              Country               @relation(fields: [countryId], references: [id])
-  state                State                 @relation(fields: [stateId], references: [id])
-  district             District?             @relation(fields: [districtId], references: [id])
-  categories           DestinationCategory[]
-  images               DestinationImage[]
-  externalPlaces       ExternalPlace[]
-  reviews              DestinationReview[]
-  videos               DestinationVideo[]
-  facts                DestinationFact[]
-  spots                Spot[]
+  country        Country               @relation(fields: [countryId], references: [id])
+  state          State                 @relation(fields: [stateId], references: [id])
+  district       District?             @relation(fields: [districtId], references: [id])
+  categories     DestinationCategory[]
+  images         DestinationImage[]
+  externalPlaces ExternalPlace[]
+  reviews        DestinationReview[]
+  videos         DestinationVideo[]
+  facts          DestinationFact[]
+  spots          Spot[]
 
   @@index([latitude, longitude])
   @@index([stateId])
   @@index([isActive])
+  @@index([status])
 }
 
 model DestinationCategory {
@@ -118,8 +135,17 @@ model DestinationImage {
   alt           String?
   source        String?
   isPrimary     Boolean     @default(false)
+  caption       String?
+  attribution   String?
+  sourceUrl     String?
+  sourceType    String      @default("OTHER")
+  displayOrder  Int         @default(0)
+  mediaAssetId  Int?
   createdAt     DateTime    @default(now())
   destination   Destination @relation(fields: [destinationId], references: [id])
+  mediaAsset    MediaAsset? @relation(fields: [mediaAssetId], references: [id])
+
+  @@index([destinationId, displayOrder])
 }
 
 // ExternalPlace links a Destination OR Spot to a provider ID (Google Maps etc.)
@@ -201,24 +227,50 @@ model DestinationFact {
 // ─── Spots (individual tourism attractions: Virupaksha Temple, Jog Falls …) ──
 
 model Spot {
-  id              Int      @id @default(autoincrement())
-  destinationId   Int
-  name            String
-  slug            String   @unique
-  description     String?  @db.Text
-  latitude        Float
-  longitude       Float
-  address         String?
-  rating          Float?
-  reviewCount     Int?
-  coverImageUrl   String?
+  id                   Int       @id @default(autoincrement())
+  destinationId        Int
+  name                 String
+  slug                 String    @unique
+  description          String?   @db.Text
+  latitude             Float
+  longitude            Float
+  address              String?
+  rating               Float?
+  reviewCount          Int?
+  coverImageUrl        String?
   /// GOOGLE_MAPS | MANUAL | AI_DISCOVERED
-  discoverySource String   @default("MANUAL")
-  discoveryScore  Int?     // 0–100 internal ranking signal
-  isVerified      Boolean  @default(false)
-  isActive        Boolean  @default(true)
-  /// DISCOVERED | PENDING_REVIEW | APPROVED | REJECTED | ARCHIVED
-  status          String   @default("APPROVED")
+  discoverySource      String    @default("MANUAL")
+  discoveryScore       Int? // 0–100 internal ranking signal
+  isVerified           Boolean   @default(false)
+  isActive             Boolean   @default(true)
+  /// DISCOVERED | DRAFT | PENDING_REVIEW | APPROVED | REJECTED | ARCHIVED
+  status               String    @default("APPROVED")
+  // ─── CMS fields ───
+  shortDescription     String?
+  city                 String?
+  district             String?
+  entryFee             String?
+  entryFeeVerified     Boolean   @default(false)
+  openingHours         String?
+  openingHoursVerified Boolean   @default(false)
+  bestTimeToVisit      String?
+  visitDurationMinutes Int?
+  accessibilityInfo    String?   @db.Text
+  howToReach           String?   @db.Text
+  contactPhone         String?
+  contactEmail         String?
+  website              String?
+  isFeatured           Boolean   @default(false)
+  seoTitle             String?
+  seoDescription       String?
+  canonicalUrl         String?
+  socialImageUrl       String?
+  /// 0–100, recomputed whenever the spot or its media changes
+  completenessScore    Int?
+  /// { fieldName: { source, at, by } } — origin of each important scalar field
+  fieldSources         Json?
+  createdById          String?
+  updatedById          String?
   // Granular per-resource sync tracking
   lastSyncedAt         DateTime?
   lastDetailsSyncAt    DateTime?
@@ -226,24 +278,25 @@ model Spot {
   lastVideosSyncAt     DateTime?
   lastPhotosSyncAt     DateTime?
   lastNearbySyncAt     DateTime?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
 
-  destination     Destination    @relation(fields: [destinationId], references: [id])
-  categories      SpotCategory[]
-  images          SpotImage[]
-  externalPlaces  ExternalPlace[]
-  reviews         SpotReview[]
-  videos          SpotVideo[]
-  facts           SpotFact[]
-  nearbyFrom      SpotNearby[]   @relation("SpotNearbyFrom")
-  nearbyTo        SpotNearby[]   @relation("SpotNearbyTo")
+  destination    Destination     @relation(fields: [destinationId], references: [id])
+  categories     SpotCategory[]
+  images         SpotImage[]
+  externalPlaces ExternalPlace[]
+  reviews        SpotReview[]
+  videos         SpotVideo[]
+  facts          SpotFact[]
+  nearbyFrom     SpotNearby[]    @relation("SpotNearbyFrom")
+  nearbyTo       SpotNearby[]    @relation("SpotNearbyTo")
 
   @@index([destinationId])
   @@index([latitude, longitude])
   @@index([isActive])
   @@index([discoveryScore])
   @@index([status])
+  @@index([completenessScore])
 }
 
 model SpotCategory {
@@ -256,18 +309,29 @@ model SpotCategory {
 }
 
 model SpotImage {
-  id           Int      @id @default(autoincrement())
+  id           Int         @id @default(autoincrement())
   spotId       Int
   provider     String?
   imageUrl     String
   thumbnailUrl String?
   caption      String?
   sourceUrl    String?
-  isPrimary    Boolean  @default(false)
-  createdAt    DateTime @default(now())
-  spot         Spot     @relation(fields: [spotId], references: [id])
+  isPrimary    Boolean     @default(false)
+  title        String?
+  altText      String?
+  description  String?     @db.Text
+  attribution  String?
+  /// MANUAL | SERPAPI | AI_GENERATED | USER_SUBMITTED | YOUTUBE_API | OTHER
+  sourceType   String      @default("OTHER")
+  displayOrder Int         @default(0)
+  isVerified   Boolean     @default(false)
+  mediaAssetId Int?
+  createdAt    DateTime    @default(now())
+  spot         Spot        @relation(fields: [spotId], references: [id])
+  mediaAsset   MediaAsset? @relation(fields: [mediaAssetId], references: [id])
 
   @@index([spotId])
+  @@index([spotId, displayOrder])
 }
 
 model SpotReview {
@@ -282,21 +346,30 @@ model SpotReview {
   publishedAt      DateTime?
   reviewUrl        String?
   fetchedAt        DateTime  @default(now())
+  /// VISITOR (genuine visitor on this site) | EXTERNAL (e.g. Google) | EDITORIAL (admin note) | AI_SUMMARY
+  reviewType       String    @default("EXTERNAL")
+  isVerified       Boolean   @default(false)
+  /// Hidden reviews stay stored (so a re-sync can't resurrect them) but are never shown publicly
+  isHidden         Boolean   @default(false)
+  hiddenReason     String?
+  createdById      String?
+  editedAt         DateTime?
   spot             Spot      @relation(fields: [spotId], references: [id])
 
   @@unique([spotId, source, externalReviewId])
+  @@index([spotId, reviewType])
   @@index([spotId])
   @@index([spotId, publishedAt])
   @@index([spotId, rating])
 }
 
 model SpotVideo {
-  id              Int      @id @default(autoincrement())
+  id              Int       @id @default(autoincrement())
   spotId          Int
-  provider        String   @default("youtube")
+  provider        String    @default("youtube")
   videoId         String
   title           String
-  description     String?  @db.Text
+  description     String?   @db.Text
   channelName     String?
   channelId       String?
   thumbnailUrl    String?
@@ -305,10 +378,16 @@ model SpotVideo {
   publishedAt     DateTime?
   videoUrl        String
   /// TRAVEL_GUIDE | DOCUMENTARY | HISTORY | VLOG | WALKING_TOUR | SHORT | OTHER
-  contentType     String   @default("OTHER")
-  relevanceScore  Int?     // 0–100 internal ranking signal
-  fetchedAt       DateTime @default(now())
-  spot            Spot     @relation(fields: [spotId], references: [id])
+  contentType     String    @default("OTHER")
+  relevanceScore  Int? // 0–100 internal ranking signal
+  fetchedAt       DateTime  @default(now())
+  isFeatured      Boolean   @default(false)
+  displayOrder    Int       @default(0)
+  /// MANUAL | SERPAPI | YOUTUBE_API | OTHER
+  sourceType      String    @default("SERPAPI")
+  /// Admin edited title/description — provider refreshes keep their wording
+  isEdited        Boolean   @default(false)
+  spot            Spot      @relation(fields: [spotId], references: [id])
 
   @@unique([spotId, provider, videoId])
   @@index([spotId])
@@ -316,29 +395,33 @@ model SpotVideo {
 }
 
 model SpotFact {
-  id         Int      @id @default(autoincrement())
-  spotId     Int
-  factType   String // "best_time", "tips", "history", "ai_summary", etc.
-  title      String?
-  content    String   @db.Text
-  source     String?
-  sourceUrl  String?
-  fetchedAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
-  spot       Spot     @relation(fields: [spotId], references: [id])
+  id        Int      @id @default(autoincrement())
+  spotId    Int
+  factType  String // "best_time", "tips", "history", "ai_summary", etc.
+  title     String?
+  content   String   @db.Text
+  source    String?
+  sourceUrl String?
+  fetchedAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  spot      Spot     @relation(fields: [spotId], references: [id])
 
   @@index([spotId, factType])
 }
 
 model SpotNearby {
-  id               Int    @id @default(autoincrement())
+  id               Int     @id @default(autoincrement())
   spotId           Int
   nearbySpotId     Int
   distanceMeters   Float
   /// WITHIN_DESTINATION | SAME_CATEGORY | RECOMMENDED
-  relationshipType String @default("WITHIN_DESTINATION")
-  spot             Spot   @relation("SpotNearbyFrom", fields: [spotId], references: [id])
-  nearbySpot       Spot   @relation("SpotNearbyTo", fields: [nearbySpotId], references: [id])
+  relationshipType String  @default("WITHIN_DESTINATION")
+  /// Added by an admin — kept when nearby places are recalculated
+  isManual         Boolean @default(false)
+  /// Removed by an admin — recalculation will not add it back
+  isExcluded       Boolean @default(false)
+  spot             Spot    @relation("SpotNearbyFrom", fields: [spotId], references: [id])
+  nearbySpot       Spot    @relation("SpotNearbyTo", fields: [nearbySpotId], references: [id])
 
   @@unique([spotId, nearbySpotId])
   @@index([spotId])
@@ -350,7 +433,7 @@ model ApiRawData {
   id           Int      @id @default(autoincrement())
   provider     String // "serpapi"
   engine       String // "google_maps" | "google_maps_reviews" | "youtube" | "google"
-  externalId   String?  // place_id / data_id when applicable
+  externalId   String? // place_id / data_id when applicable
   requestHash  String   @unique // MD5/SHA of query params for cache lookup
   responseJson Json
   fetchedAt    DateTime @default(now())
@@ -374,9 +457,234 @@ model ApiSyncJob {
   itemsProcessed Int       @default(0)
   itemsCreated   Int       @default(0)
   itemsUpdated   Int       @default(0)
+  itemsSkipped   Int       @default(0)
+  triggeredBy    String?
   error          String?
   createdAt      DateTime  @default(now())
 
   @@index([status])
   @@index([scopeType, scopeId])
+}
+
+// ─── Media storage ───────────────────────────────────────────────────────────
+// Files live in object storage; only their URL and metadata are stored here.
+
+model MediaAsset {
+  id                Int                @id @default(autoincrement())
+  storageKey        String             @unique
+  url               String
+  contentType       String
+  sizeBytes         Int
+  originalFilename  String?
+  uploadedById      String?
+  createdAt         DateTime           @default(now())
+  spotImages        SpotImage[]
+  destinationImages DestinationImage[]
+}
+
+// ─── Admin users, roles, activity ────────────────────────────────────────────
+
+model AdminUser {
+  id         Int       @id @default(autoincrement())
+  email      String    @unique
+  name       String?
+  /// SUPER_ADMIN | ADMIN | CONTENT_EDITOR | CONTENT_REVIEWER | ANALYST
+  role       String    @default("CONTENT_EDITOR")
+  isActive   Boolean   @default(true)
+  authUserId String?   @unique
+  invitedBy  String?
+  lastSeenAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+}
+
+model AdminActivityLog {
+  id         Int      @id @default(autoincrement())
+  actorId    String?
+  actorEmail String?
+  action     String // e.g. "spot.create", "spot.approve", "photo.upload"
+  entityType String? // "spot" | "destination" | "category" | …
+  entityId   Int?
+  entityName String?
+  details    Json?
+  createdAt  DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([entityType, entityId])
+  @@index([actorEmail])
+  @@index([action])
+}
+
+// ─── Content history & source-safe proposals ─────────────────────────────────
+
+model ContentRevision {
+  id                Int      @id @default(autoincrement())
+  entityType        String
+  entityId          Int
+  /// Only the fields that changed, before and after
+  previous          Json
+  next              Json
+  source            String   @default("MANUAL")
+  changeDescription String?
+  changedById       String?
+  changedByEmail    String?
+  restoredFromId    Int?
+  createdAt         DateTime @default(now())
+
+  @@index([entityType, entityId, createdAt])
+}
+
+/// A value from another source (SerpApi, AI, a visitor) that differs from approved content.
+/// It never overwrites anything until an admin accepts it.
+model ContentProposal {
+  id            Int       @id @default(autoincrement())
+  entityType    String
+  entityId      Int
+  field         String
+  currentValue  Json?
+  proposedValue Json
+  source        String // SERPAPI | AI_GENERATED | USER_SUBMITTED | OTHER
+  sourceUrl     String?
+  note          String?
+  /// PENDING | ACCEPTED | DISMISSED
+  status        String    @default("PENDING")
+  resolvedBy    String?
+  resolvedAt    DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([status, createdAt])
+  @@index([entityType, entityId, field])
+}
+
+// ─── Bulk import history ─────────────────────────────────────────────────────
+
+model ImportBatch {
+  id           Int      @id @default(autoincrement())
+  entityType   String // "spot" | "destination"
+  fileName     String?
+  totalRows    Int      @default(0)
+  importedRows Int      @default(0)
+  skippedRows  Int      @default(0)
+  errorRows    Int      @default(0)
+  errors       Json?
+  createdIds   Json?
+  createdBy    String?
+  createdAt    DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+// ─── Campaigns & analytics (anonymous; no IPs, no cookies) ───────────────────
+
+model Campaign {
+  id          Int      @id @default(autoincrement())
+  name        String
+  utmSource   String
+  utmMedium   String
+  utmCampaign String
+  utmTerm     String?
+  utmContent  String?
+  landingPath String   @default("/")
+  notes       String?
+  createdBy   String?
+  createdAt   DateTime @default(now())
+
+  @@index([utmCampaign])
+}
+
+model AnalyticsEvent {
+  id            Int      @id @default(autoincrement())
+  /// destination_view | spot_view | marker_click | search | video_click | ai_query | trip_add | itinerary_create | landing
+  eventType     String
+  /// Random per-tab id (sessionStorage), not linked to a person
+  sessionId     String?
+  path          String?
+  spotId        Int?
+  destinationId Int?
+  value         String?
+  utmSource     String?
+  utmMedium     String?
+  utmCampaign   String?
+  utmTerm       String?
+  utmContent    String?
+  referrerHost  String?
+  createdAt     DateTime @default(now())
+
+  @@index([eventType, createdAt])
+  @@index([utmCampaign, createdAt])
+  @@index([spotId])
+  @@index([destinationId])
+  @@index([createdAt])
+}
+
+// ─── Visitor feedback ────────────────────────────────────────────────────────
+
+model UserContentReport {
+  id             Int       @id @default(autoincrement())
+  spotId         Int?
+  destinationId  Int?
+  /// INCORRECT_LOCATION | INCORRECT_HOURS | WRONG_INFO | BROKEN_VIDEO | INAPPROPRIATE_IMAGE | DUPLICATE | OUTDATED | OTHER
+  reportType     String
+  message        String?   @db.Text
+  reporterUserId String?
+  /// OPEN | RESOLVED | DISMISSED
+  status         String    @default("OPEN")
+  adminNote      String?
+  resolvedBy     String?
+  resolvedAt     DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([status, createdAt])
+  @@index([spotId])
+}
+
+/// A place suggested by a signed-in visitor. Becomes a DRAFT spot only when an admin converts it.
+model UserSubmission {
+  id              Int       @id @default(autoincrement())
+  name            String
+  description     String?   @db.Text
+  destinationName String?
+  latitude        Float?
+  longitude       Float?
+  address         String?
+  submitterUserId String?
+  /// OPEN | CONVERTED | DISMISSED
+  status          String    @default("OPEN")
+  createdSpotId   Int?
+  resolvedBy      String?
+  resolvedAt      DateTime?
+  createdAt       DateTime  @default(now())
+
+  @@index([status, createdAt])
+}
+
+// ─── Multilingual content ────────────────────────────────────────────────────
+// The original text stays on the spot/destination; translations live beside it.
+
+model ContentTranslation {
+  id         Int      @id @default(autoincrement())
+  entityType String // "spot" | "destination"
+  entityId   Int
+  field      String // "description" | "shortDescription" | "howToReach" | …
+  /// en | kn | hi | ta | te | ml
+  language   String
+  value      String   @db.Text
+  sourceType String   @default("MANUAL")
+  /// Hash of the original text when translated — flags translations that went stale
+  sourceHash String?
+  isApproved Boolean  @default(false)
+  updatedBy  String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([entityType, entityId, field, language])
+}
+
+// ─── Admin settings ──────────────────────────────────────────────────────────
+
+model AppSetting {
+  key       String   @id
+  value     Json
+  updatedBy String?
+  updatedAt DateTime @updatedAt
 }

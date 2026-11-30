@@ -12,6 +12,7 @@
 
 import { createHash } from "crypto";
 import prisma from "@/lib/db/prisma";
+import { findSpotDuplicates } from "@/lib/admin/quality";
 import { Prisma } from "@prisma/client";
 import {
   searchGoogleMapsRaw,
@@ -47,6 +48,8 @@ export interface DiscoveryCandidate {
   flags: string[];
   likelyAttraction: boolean;
   existing: { id: number; name: string; status: string } | null;
+  /** Not the same Google place, but a stored spot with a similar name nearby */
+  possibleDuplicate?: { id: number; name: string; status: string };
   nearestDestination: { id: number; name: string; distanceKm: number } | null;
 }
 
@@ -282,7 +285,7 @@ async function buildCandidates(response: MapsLocalResponse): Promise<DiscoveryCa
   const places = dedupe(raw.map(normalizeLocalResult)).filter((p) => p.latitude !== null && p.longitude !== null);
   const [findExisting, destinations] = await Promise.all([matchExisting(places), loadDestinations()]);
 
-  return places
+  const built = places
     .map((p): DiscoveryCandidate => {
       const flags: string[] = [];
       const typeText = [p.type, ...p.types].filter(Boolean).join(", ");
@@ -312,6 +315,21 @@ async function buildCandidates(response: MapsLocalResponse): Promise<DiscoveryCa
       };
     })
     .sort((a, b) => Number(Boolean(a.existing)) - Number(Boolean(b.existing)) || b.score - a.score);
+
+  // Same place ID is caught above; also warn about likely duplicates by name + distance
+  for (const c of built) {
+    if (c.existing) continue;
+    try {
+      const dup = (await findSpotDuplicates({ name: c.name, latitude: c.latitude, longitude: c.longitude, address: c.address })).find((d) => d.confidence >= 70);
+      if (dup) {
+        c.flags.push(`Possible duplicate of “${dup.name}” (${dup.reasons.join(", ")})`);
+        c.possibleDuplicate = { id: dup.id, name: dup.name, status: dup.status };
+      }
+    } catch {
+      // duplicate hints are best effort
+    }
+  }
+  return built;
 }
 
 // ─── Step 2: import ───────────────────────────────────────────────────────────

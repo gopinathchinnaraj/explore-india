@@ -218,6 +218,7 @@ export async function getNearbySpots(
   const precomputed = await prisma.spotNearby.findMany({
     where: {
       spotId,
+      isExcluded: false,
       distanceMeters: { lte: radiusKm * 1000 },
       // Never surface spots that are not public
       nearbySpot: { isActive: true, status: "APPROVED" },
@@ -395,6 +396,11 @@ const NEARBY_MAX_PER_SPOT = 15;
  * Returns the number of relationships written.
  */
 export async function computeNearbyForSpots(spotIds?: number[]): Promise<number> {
+  const { getSettings } = await import("@/lib/admin/settings");
+  const settings = await getSettings();
+  const radiusKm = settings.nearbyRadiusKm || NEARBY_RADIUS_KM;
+  const maxPerSpot = settings.nearbyMaxPerSpot || NEARBY_MAX_PER_SPOT;
+
   const publicSpots = await prisma.spot.findMany({
     where: { isActive: true, status: "APPROVED" },
     select: { id: true, latitude: true, longitude: true, destinationId: true },
@@ -405,11 +411,21 @@ export async function computeNearbyForSpots(spotIds?: number[]): Promise<number>
         select: { id: true, latitude: true, longitude: true, destinationId: true },
       })
     : publicSpots;
+  const publicIds = new Set(publicSpots.map((s) => s.id));
 
   let written = 0;
   for (const a of targets) {
+    // Admin decisions survive recalculation: manual links are kept (distance refreshed),
+    // excluded links are never re-added.
+    const curated = await prisma.spotNearby.findMany({
+      where: { spotId: a.id, OR: [{ isManual: true }, { isExcluded: true }] },
+      select: { nearbySpotId: true, isManual: true, isExcluded: true },
+    });
+    const excluded = new Set(curated.filter((c) => c.isExcluded).map((c) => c.nearbySpotId));
+    const manual = new Set(curated.filter((c) => c.isManual && !c.isExcluded).map((c) => c.nearbySpotId));
+
     const rows = publicSpots
-      .filter((b) => b.id !== a.id)
+      .filter((b) => b.id !== a.id && !excluded.has(b.id) && !manual.has(b.id))
       .map((b) => {
         const km = haversineKm(a.latitude, a.longitude, b.latitude, b.longitude);
         return {
@@ -419,16 +435,26 @@ export async function computeNearbyForSpots(spotIds?: number[]): Promise<number>
           relationshipType: b.destinationId === a.destinationId ? "WITHIN_DESTINATION" : "RECOMMENDED",
         };
       })
-      .filter((r) => r.distanceMeters <= NEARBY_RADIUS_KM * 1000)
+      .filter((r) => r.distanceMeters <= radiusKm * 1000)
       .sort((x, y) => x.distanceMeters - y.distanceMeters)
-      .slice(0, NEARBY_MAX_PER_SPOT);
+      .slice(0, maxPerSpot);
+
+    const manualSpots = manual.size
+      ? await prisma.spot.findMany({ where: { id: { in: [...manual] } }, select: { id: true, latitude: true, longitude: true } })
+      : [];
 
     await prisma.$transaction([
-      prisma.spotNearby.deleteMany({ where: { spotId: a.id } }),
+      prisma.spotNearby.deleteMany({ where: { spotId: a.id, isManual: false, isExcluded: false } }),
       prisma.spotNearby.createMany({ data: rows, skipDuplicates: true }),
+      ...manualSpots.map((m) =>
+        prisma.spotNearby.updateMany({
+          where: { spotId: a.id, nearbySpotId: m.id },
+          data: { distanceMeters: Math.round(haversineKm(a.latitude, a.longitude, m.latitude, m.longitude) * 1000) },
+        })
+      ),
       prisma.spot.update({ where: { id: a.id }, data: { lastNearbySyncAt: new Date() } }),
     ]);
-    written += rows.length;
+    written += rows.length + manualSpots.filter((m) => publicIds.has(m.id)).length;
   }
 
   console.log(`[SpotService] Wrote ${written} nearby relationships for ${targets.length} spot(s)`);

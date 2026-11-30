@@ -29,7 +29,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
 }
 
 export async function DELETE(_request: NextRequest, { params }: Params) {
-  const guard = await requireAdminApi();
+  const guard = await requireAdminApi("sync.run");
   if (!guard.authorized) return guard.response;
 
   const jobId = parseInt((await params).id);

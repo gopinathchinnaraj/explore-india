@@ -33,6 +33,9 @@ export async function getReviewContext(
   const reviews = await prisma.spotReview.findMany({
     where: {
       spotId,
+      // Only genuine reviews reach the AI as "what visitors say"; editor notes and AI summaries never do
+      isHidden: false,
+      reviewType: { in: ["VISITOR", "EXTERNAL"] },
       publishedAt: { gte: ONE_YEAR_AGO() },
       reviewText: { not: null },
       rating: { gte: 1 },

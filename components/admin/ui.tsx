@@ -46,6 +46,7 @@ export function syncTone(iso: string | null | undefined): "ok" | "warn" | "bad" 
 
 const SPOT_STATUS: Record<string, { label: string; tone: string }> = {
   APPROVED: { label: "Approved", tone: "ok" },
+  DRAFT: { label: "Draft", tone: "info" },
   PENDING_REVIEW: { label: "Pending review", tone: "warn" },
   DISCOVERED: { label: "Discovered", tone: "violet" },
   REJECTED: { label: "Rejected", tone: "bad" },

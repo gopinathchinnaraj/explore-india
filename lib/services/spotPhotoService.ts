@@ -191,7 +191,10 @@ export async function syncSpotPhotos(
             imageUrl: p.imageUrl,
             thumbnailUrl: p.thumbnailUrl,
             caption: p.authorName ? `Photo by ${p.authorName}` : `${spot.name} photo`,
+            attribution: p.authorName ? `${p.authorName} via Google Maps` : "Google Maps",
             sourceUrl: p.photoMetaLink,
+            sourceType: "SERPAPI",
+            displayOrder: 1000 + i,
             isPrimary: i === 0 && !spot.coverImageUrl,
           },
         });

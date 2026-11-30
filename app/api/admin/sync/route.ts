@@ -7,6 +7,7 @@ import { NextRequest, NextResponse, after } from "next/server";
 import prisma from "@/lib/db/prisma";
 import { Prisma } from "@prisma/client";
 import { requireAdminApi } from "@/lib/auth/api-guard";
+import { logActivity } from "@/lib/admin/activity";
 import {
   isSyncResource,
   planBulkSync,
@@ -79,7 +80,7 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const guard = await requireAdminApi();
+  const guard = await requireAdminApi("sync.run");
   if (!guard.authorized) return guard.response;
 
   try {
@@ -117,6 +118,8 @@ export async function POST(request: NextRequest) {
 
     const label = `${scope === "missing" ? "Missing" : scope === "stale" ? "Stale (30d+)" : "All"} ${resources.join(", ")} · ${plan.length} spots`;
     const job = await createBulkSyncJob(opts, plan.length, label);
+    await prisma.apiSyncJob.update({ where: { id: job.id }, data: { triggeredBy: guard.actor.email } });
+    await logActivity(guard.actor, "sync.bulk_start", undefined, { jobId: job.id, label, spots: plan.length, resources: opts.resources });
     after(() => runBulkSync(job.id, opts));
 
     return NextResponse.json({ jobId: job.id, spots: plan.length, estimatedCredits: credits }, { status: 202 });

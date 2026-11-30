@@ -1,28 +1,22 @@
-// POST /api/admin/spots/[id]/approve — mark a spot APPROVED
-// Admin-only
+// POST /api/admin/spots/[id]/approve — mark a spot APPROVED { force?, note? }
+// Admin-only (content.approve). Approval runs the content checks first.
 
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { requireAdminApi } from "@/lib/auth/api-guard";
-import { setSpotStatus } from "@/lib/services/spotStatusService";
+import { changeSpotStatus } from "@/lib/admin/spotAdmin";
+import { bad, json, readJson, routeId, serverError } from "@/lib/admin/http";
 
-export async function POST(
-  _request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
-  const guard = await requireAdminApi();
+export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const guard = await requireAdminApi("content.approve");
   if (!guard.authorized) return guard.response;
-
-  const { id } = await params;
-  const spotId = parseInt(id);
-  if (isNaN(spotId)) {
-    return NextResponse.json({ error: "Invalid spot id" }, { status: 400 });
-  }
-
+  const spotId = await routeId(params);
+  if (!spotId) return bad("Invalid spot id");
+  const body = await readJson(request);
   try {
-    const result = await setSpotStatus([spotId], "APPROVED");
-    return NextResponse.json({ success: true, ...result });
+    const result = await changeSpotStatus([spotId], "APPROVED", guard.actor, { force: body.force === true, note: typeof body.note === "string" ? body.note.slice(0, 500) : undefined });
+    if (result.blocked.length) return bad("This spot isn't ready to publish", 422, { issues: result.blocked[0].issues });
+    return json({ success: true, ...result });
   } catch (error) {
-    console.error(`POST /api/admin/spots/${id}/approve error:`, error);
-    return NextResponse.json({ error: "Failed to update spot" }, { status: 500 });
+    return serverError("POST /api/admin/spots/[id]/approve", error);
   }
 }

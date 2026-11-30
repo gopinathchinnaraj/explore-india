@@ -7,11 +7,13 @@ import { NextRequest, NextResponse, after } from "next/server";
 import { importCandidates } from "@/lib/services/discoveryService";
 import { enrichMissingResources, refreshNearbyAround } from "@/lib/services/syncService";
 import { requireAdminApi } from "@/lib/auth/api-guard";
+import { logActivity } from "@/lib/admin/activity";
+import { refreshCompleteness } from "@/lib/admin/quality";
 
 export const maxDuration = 300;
 
 export async function POST(request: NextRequest) {
-  const guard = await requireAdminApi();
+  const guard = await requireAdminApi("content.edit");
   if (!guard.authorized) return guard.response;
 
   try {
@@ -28,6 +30,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Import at most 40 places at a time" }, { status: 400 });
     }
 
+    if (body.approve && !(await requireAdminApi("content.approve")).authorized) {
+      return NextResponse.json({ error: "Your role can't publish — import to the review queue instead" }, { status: 403 });
+    }
     const status = body.approve ? "APPROVED" : "PENDING_REVIEW";
     const result = await importCandidates({
       searchId: Number(body.searchId),
@@ -35,6 +40,13 @@ export async function POST(request: NextRequest) {
       destinationId: body.destinationId ? Number(body.destinationId) : undefined,
       status,
     });
+
+    await logActivity(guard.actor, "discovery.import", undefined, {
+      created: result.created.length,
+      skipped: result.skipped?.length ?? 0,
+      status,
+    });
+    await refreshCompleteness(result.created.map((c) => c.id));
 
     if (body.approve && result.created.length > 0) {
       const ids = result.created.map((c) => c.id);

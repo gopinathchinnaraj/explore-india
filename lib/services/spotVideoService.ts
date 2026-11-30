@@ -106,6 +106,10 @@ export async function syncSpotVideos(
 
     const now = new Date();
     let createdCount = 0;
+    const orderBase = (await prisma.spotVideo.aggregate({ where: { spotId }, _max: { displayOrder: true } }))._max.displayOrder ?? 0;
+    const editedIds = new Set(
+      (await prisma.spotVideo.findMany({ where: { spotId, isEdited: true }, select: { videoId: true } })).map((v) => v.videoId)
+    );
 
     for (let i = 0; i < selected.length; i++) {
       const v = selected[i];
@@ -122,6 +126,8 @@ export async function syncSpotVideos(
             spotId,
             provider: v.provider,
             videoId: v.videoId,
+            sourceType: "SERPAPI",
+            displayOrder: orderBase + i + 1,
             title: v.title,
             description: v.description,
             channelName: v.channelName,
@@ -136,8 +142,8 @@ export async function syncSpotVideos(
             fetchedAt: now,
           },
           update: {
-            title: v.title,
-            description: v.description,
+            // Keep wording an admin edited; refresh everything else
+            ...(editedIds.has(v.videoId) ? {} : { title: v.title, description: v.description }),
             channelName: v.channelName,
             thumbnailUrl: v.thumbnailUrl,
             durationSeconds: v.durationSeconds,
@@ -365,7 +371,7 @@ export async function addSpotVideoFromUrl(spotId: number, link: string, contentT
 
   const video = await prisma.spotVideo.upsert({
     where: { spotId_provider_videoId: { spotId, provider: "youtube", videoId: id } },
-    create: { spotId, provider: "youtube", videoId: id, ...data },
+    create: { spotId, provider: "youtube", videoId: id, sourceType: "MANUAL", ...data },
     update: data,
   });
   return video;

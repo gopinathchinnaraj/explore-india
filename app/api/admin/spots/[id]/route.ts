@@ -1,185 +1,134 @@
-// GET    /api/admin/spots/[id] — full spot detail for admin, including sync history
-// PATCH  /api/admin/spots/[id] — edit fields, change status, choose the main photo
+// GET    /api/admin/spots/[id] — full spot detail for admin: media, nearby, facts, completeness, checks, history
+// PATCH  /api/admin/spots/[id] — edit fields (revision recorded); { status, force? } changes status;
+//                                { coverImageId } picks the main photo
 // PUT    /api/admin/spots/[id] — alias of PATCH (kept for older clients)
 // DELETE /api/admin/spots/[id] — archive (soft delete)
 // Admin-only — DB queries only
 
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import prisma from "@/lib/db/prisma";
-import { Prisma } from "@prisma/client";
 import { requireAdminApi } from "@/lib/auth/api-guard";
-import { isSpotStatus, setSpotStatus } from "@/lib/services/spotStatusService";
-import { setSpotCover } from "@/lib/services/syncService";
-import { computeNearbyForSpots } from "@/lib/services/spotService";
+import { isSpotStatus } from "@/lib/services/spotStatusService";
+import { changeSpotStatus, updateSpot } from "@/lib/admin/spotAdmin";
+import { setCover } from "@/lib/admin/mediaAdmin";
+import { getSpotCompleteness, validateSpotForApproval } from "@/lib/admin/quality";
+import { isStorageConfigured } from "@/lib/storage/objectStorage";
+import { bad, invalid, json, readJson, routeId, serverError } from "@/lib/admin/http";
 
-type Params = { params: Promise<{ id: string }> };
+type Ctx = { params: Promise<{ id: string }> };
 
-async function parseId(params: Params["params"]) {
-  const { id } = await params;
-  const spotId = parseInt(id);
-  return isNaN(spotId) ? null : spotId;
-}
-
-export async function GET(_request: NextRequest, { params }: Params) {
+export async function GET(_request: NextRequest, { params }: Ctx) {
   const guard = await requireAdminApi();
   if (!guard.authorized) return guard.response;
-
-  const spotId = await parseId(params);
-  if (spotId === null) return NextResponse.json({ error: "Invalid spot id" }, { status: 400 });
+  const spotId = await routeId(params);
+  if (!spotId) return bad("Invalid spot id");
 
   try {
-    const [spot, jobs] = await Promise.all([
+    const [spot, jobs, completeness, issues, proposals, revisionCount, openReports] = await Promise.all([
       prisma.spot.findUnique({
         where: { id: spotId },
         include: {
-          destination: { select: { id: true, name: true, slug: true } },
+          destination: { select: { id: true, name: true, slug: true, state: { select: { name: true } }, country: { select: { name: true } }, district: { select: { name: true } } } },
           categories: { select: { category: { select: { id: true, name: true, slug: true, icon: true } } } },
-          images: { orderBy: [{ isPrimary: "desc" }, { id: "asc" }] },
-          reviews: { orderBy: [{ publishedAt: { sort: "desc", nulls: "last" } }], take: 50 },
-          videos: { orderBy: [{ relevanceScore: { sort: "desc", nulls: "last" } }, { viewCount: { sort: "desc", nulls: "last" } }], take: 30 },
+          images: { orderBy: [{ isPrimary: "desc" }, { displayOrder: "asc" }, { id: "asc" }] },
+          reviews: { orderBy: [{ reviewType: "asc" }, { publishedAt: { sort: "desc", nulls: "last" } }], take: 200 },
+          videos: { orderBy: [{ isFeatured: "desc" }, { displayOrder: "asc" }, { relevanceScore: { sort: "desc", nulls: "last" } }, { viewCount: { sort: "desc", nulls: "last" } }], take: 60 },
           externalPlaces: true,
           nearbyFrom: {
             include: {
-              nearbySpot: {
-                select: { id: true, name: true, slug: true, rating: true, coverImageUrl: true, status: true, latitude: true, longitude: true },
-              },
+              nearbySpot: { select: { id: true, name: true, slug: true, rating: true, coverImageUrl: true, status: true, latitude: true, longitude: true } },
             },
             orderBy: { distanceMeters: "asc" },
-            take: 20,
+            take: 60,
           },
           facts: { orderBy: { fetchedAt: "desc" } },
-          _count: { select: { images: true, reviews: true, videos: true, nearbyFrom: true } },
+          _count: { select: { images: true, reviews: true, videos: true, nearbyFrom: { where: { isExcluded: false } } } },
         },
       }),
-      prisma.apiSyncJob.findMany({
-        where: { scopeType: "spot", scopeId: spotId },
-        orderBy: { createdAt: "desc" },
-        take: 30,
-      }),
+      prisma.apiSyncJob.findMany({ where: { scopeType: "spot", scopeId: spotId }, orderBy: { createdAt: "desc" }, take: 30 }),
+      getSpotCompleteness(spotId),
+      validateSpotForApproval(spotId),
+      prisma.contentProposal.findMany({ where: { entityType: "spot", entityId: spotId, status: "PENDING" }, orderBy: { createdAt: "desc" } }),
+      prisma.contentRevision.count({ where: { entityType: "spot", entityId: spotId } }),
+      prisma.userContentReport.count({ where: { spotId, status: "OPEN" } }),
     ]);
 
-    if (!spot) return NextResponse.json({ error: "Spot not found" }, { status: 404 });
+    if (!spot) return bad("Spot not found", 404);
 
-    const iso = (d: Date | null) => d?.toISOString() || null;
-    return NextResponse.json({
+    return json({
       spot: {
         ...spot,
         categories: spot.categories.map((c) => c.category),
-        reviews: spot.reviews.map((r) => ({ ...r, publishedAt: iso(r.publishedAt), fetchedAt: r.fetchedAt.toISOString() })),
-        videos: spot.videos.map((v) => ({
-          ...v,
-          viewCount: v.viewCount ? Number(v.viewCount) : null,
-          publishedAt: iso(v.publishedAt),
-          fetchedAt: v.fetchedAt.toISOString(),
-        })),
-        images: spot.images.map((img) => ({ ...img, createdAt: img.createdAt.toISOString() })),
-        externalPlaces: spot.externalPlaces.map((ep) => ({
-          ...ep,
-          lastSyncedAt: iso(ep.lastSyncedAt),
-          createdAt: ep.createdAt.toISOString(),
-        })),
         nearbyFrom: spot.nearbyFrom.map((n) => ({
           distanceMeters: n.distanceMeters,
           distanceKm: (n.distanceMeters / 1000).toFixed(1),
           relationshipType: n.relationshipType,
+          isManual: n.isManual,
+          isExcluded: n.isExcluded,
           spot: n.nearbySpot,
         })),
-        facts: spot.facts.map((f) => ({ ...f, fetchedAt: f.fetchedAt.toISOString(), updatedAt: f.updatedAt.toISOString() })),
-        lastSyncedAt: iso(spot.lastSyncedAt),
-        lastDetailsSyncAt: iso(spot.lastDetailsSyncAt),
-        lastReviewsSyncAt: iso(spot.lastReviewsSyncAt),
-        lastVideosSyncAt: iso(spot.lastVideosSyncAt),
-        lastPhotosSyncAt: iso(spot.lastPhotosSyncAt),
-        lastNearbySyncAt: iso(spot.lastNearbySyncAt),
-        createdAt: spot.createdAt.toISOString(),
-        updatedAt: spot.updatedAt.toISOString(),
       },
-      jobs: jobs.map((j) => ({
-        ...j,
-        startedAt: iso(j.startedAt),
-        finishedAt: iso(j.finishedAt),
-        createdAt: j.createdAt.toISOString(),
-      })),
+      jobs,
+      completeness,
+      issues,
+      proposals,
+      revisionCount,
+      openReports,
+      uploadsEnabled: isStorageConfigured(),
     });
   } catch (error) {
-    console.error(`GET /api/admin/spots/${spotId} error:`, error);
-    return NextResponse.json({ error: "Failed to fetch spot" }, { status: 500 });
+    return serverError(`GET /api/admin/spots/${spotId}`, error);
   }
 }
 
-export async function PATCH(request: NextRequest, { params }: Params) {
-  const guard = await requireAdminApi();
+export async function PATCH(request: NextRequest, { params }: Ctx) {
+  const spotId = await routeId(params);
+  if (!spotId) return bad("Invalid spot id");
+  const body = await readJson(request);
+
+  if (isSpotStatus(body.status)) {
+    const permission = body.status === "ARCHIVED" ? "content.archive" : body.status === "DRAFT" || body.status === "PENDING_REVIEW" ? "content.edit" : "content.approve";
+    const guard = await requireAdminApi(permission);
+    if (!guard.authorized) return guard.response;
+    try {
+      const result = await changeSpotStatus([spotId], body.status, guard.actor, { force: body.force === true });
+      if (result.blocked.length) return bad("This spot isn't ready to publish", 422, { issues: result.blocked[0].issues });
+      return json({ success: true });
+    } catch (error) {
+      return serverError(`PATCH /api/admin/spots/${spotId} status`, error);
+    }
+  }
+
+  const guard = await requireAdminApi("content.edit");
   if (!guard.authorized) return guard.response;
 
-  const spotId = await parseId(params);
-  if (spotId === null) return NextResponse.json({ error: "Invalid spot id" }, { status: 400 });
-
   try {
-    const body = await request.json();
-    const data: Prisma.SpotUncheckedUpdateInput = {};
-    if (typeof body.name === "string" && body.name.trim()) data.name = body.name.trim();
-    if (body.description !== undefined) data.description = body.description || null;
-    if (body.address !== undefined) data.address = body.address || null;
-    if (body.coverImageUrl !== undefined) data.coverImageUrl = body.coverImageUrl || null;
-    if (body.destinationId !== undefined) data.destinationId = Number(body.destinationId);
-    const lat = body.latitude !== undefined ? parseFloat(body.latitude) : undefined;
-    const lng = body.longitude !== undefined ? parseFloat(body.longitude) : undefined;
-    if (lat !== undefined && !isNaN(lat)) data.latitude = lat;
-    if (lng !== undefined && !isNaN(lng)) data.longitude = lng;
-
-    if (Object.keys(data).length > 0) {
-      await prisma.spot.update({ where: { id: spotId }, data });
-    }
-
-    if (Array.isArray(body.categoryIds)) {
-      const ids = body.categoryIds.map(Number).filter(Boolean);
-      await prisma.$transaction([
-        prisma.spotCategory.deleteMany({ where: { spotId } }),
-        prisma.spotCategory.createMany({ data: ids.map((categoryId: number) => ({ spotId, categoryId })) }),
-      ]);
-    }
-
     if (body.coverImageId !== undefined) {
-      await setSpotCover(spotId, Number(body.coverImageId));
+      const r = await setCover({ kind: "spot", id: spotId }, Number(body.coverImageId), guard.actor);
+      if ("notFound" in r) return bad("Photo not found for this spot", 404);
     }
-
-    if (isSpotStatus(body.status)) {
-      await setSpotStatus([spotId], body.status);
-    }
-
-    // Coordinates moved: nearby distances are now wrong
-    if (data.latitude !== undefined || data.longitude !== undefined) {
-      await computeNearbyForSpots([spotId]);
-    }
-
-    const spot = await prisma.spot.findUnique({
-      where: { id: spotId },
-      select: { id: true, name: true, status: true, isActive: true, coverImageUrl: true, updatedAt: true },
-    });
-    return NextResponse.json({ success: true, spot: { ...spot, updatedAt: spot?.updatedAt.toISOString() } });
+    const { coverImageId: _c, ...fields } = body;
+    void _c;
+    const result = await updateSpot(spotId, fields, guard.actor);
+    if (result.notFound) return bad("Spot not found", 404);
+    if (result.errors) return invalid(result.errors);
+    return json({ success: true, changed: result.changed });
   } catch (error) {
-    console.error(`PATCH /api/admin/spots/${spotId} error:`, error);
-    return NextResponse.json(
-      { error: "Failed to update spot", details: error instanceof Error ? error.message : String(error) },
-      { status: 500 }
-    );
+    return serverError(`PATCH /api/admin/spots/${spotId}`, error);
   }
 }
 
 export const PUT = PATCH;
 
-export async function DELETE(_request: NextRequest, { params }: Params) {
-  const guard = await requireAdminApi();
+export async function DELETE(_request: NextRequest, { params }: Ctx) {
+  const guard = await requireAdminApi("content.archive");
   if (!guard.authorized) return guard.response;
-
-  const spotId = await parseId(params);
-  if (spotId === null) return NextResponse.json({ error: "Invalid spot id" }, { status: 400 });
-
+  const spotId = await routeId(params);
+  if (!spotId) return bad("Invalid spot id");
   try {
-    await setSpotStatus([spotId], "ARCHIVED");
-    return NextResponse.json({ success: true, message: "Spot archived" });
+    await changeSpotStatus([spotId], "ARCHIVED", guard.actor);
+    return json({ success: true, message: "Spot archived" });
   } catch (error) {
-    console.error(`DELETE /api/admin/spots/${spotId} error:`, error);
-    return NextResponse.json({ error: "Failed to archive spot" }, { status: 500 });
+    return serverError(`DELETE /api/admin/spots/${spotId}`, error);
   }
 }

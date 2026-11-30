@@ -17,6 +17,8 @@ import { syncSpotPhotos } from "./spotPhotoService";
 import { syncSpotReviewsBestWorst } from "./spotReviewService";
 import { syncSpotVideos } from "./spotVideoService";
 import { computeNearbyForSpots } from "./spotService";
+import { fieldSourceOf, proposeChange } from "@/lib/admin/proposals";
+import { stampFieldSources } from "@/lib/admin/activity";
 
 export const SYNC_RESOURCES = ["details", "photos", "reviews", "videos", "nearby"] as const;
 export type SyncResource = (typeof SYNC_RESOURCES)[number];
@@ -140,6 +142,7 @@ async function refreshDetails(spotId: number): Promise<ResourceResult> {
       address: true,
       description: true,
       coverImageUrl: true,
+      fieldSources: true,
       externalPlaces: { where: { provider: "google_maps" } },
     },
   });
@@ -162,35 +165,64 @@ async function refreshDetails(spotId: number): Promise<ResourceResult> {
     });
     if (!place) throw new Error("Provider returned no place details");
 
-    // Only fill fields the provider actually returned; never blank out admin edits
+    // Only fill fields the provider actually returned; never blank out or overwrite admin edits.
+    // Rating and review count are provider statistics and are refreshed. Text the admin wrote
+    // (or any field already filled) is kept, and a differing provider value becomes a
+    // suggestion for review instead.
+    const manual = (field: string) => {
+      const src = fieldSourceOf(spot.fieldSources, field);
+      return src !== null && src !== "SERPAPI";
+    };
+    const fill: Record<string, unknown> = {};
+    const filled: string[] = [];
+    let proposed = 0;
+
+    if (place.address && place.address !== spot.address) {
+      if (!spot.address || !manual("address")) {
+        fill.address = place.address;
+        filled.push("address");
+      } else if (await proposeChange({ entityType: "spot", entityId: spotId, field: "address", currentValue: spot.address, proposedValue: place.address, source: "SERPAPI", note: "Google Maps address" })) proposed++;
+    }
+    if (place.description && place.description !== spot.description) {
+      if (!spot.description) {
+        fill.description = place.description;
+        filled.push("description");
+      } else if (await proposeChange({ entityType: "spot", entityId: spotId, field: "description", currentValue: spot.description, proposedValue: place.description, source: "SERPAPI", note: "Google Maps description" })) proposed++;
+    }
+    if (!spot.coverImageUrl && place.thumbnailUrl) fill.coverImageUrl = sizedImageUrl(place.thumbnailUrl, 1200, 900);
+
     const next = {
       rating: place.rating ?? spot.rating,
       reviewCount: place.reviewCount ?? spot.reviewCount,
-      address: place.address ?? spot.address,
-      description: spot.description || place.description || null,
-      coverImageUrl: spot.coverImageUrl || sizedImageUrl(place.thumbnailUrl, 1200, 900),
+      ...fill,
     };
+
     const hash = (v: object) => createHash("sha1").update(JSON.stringify(v)).digest("hex");
     const before = {
       rating: spot.rating,
       reviewCount: spot.reviewCount,
-      address: spot.address,
-      description: spot.description,
-      coverImageUrl: spot.coverImageUrl,
+      ...Object.fromEntries(Object.keys(fill).map((k) => [k, (spot as Record<string, unknown>)[k]])),
     };
     const changed = hash(before) !== hash(next);
 
     // Skip the write entirely when nothing changed — only stamp the successful check
     await prisma.spot.update({
       where: { id: spotId },
-      data: { ...(changed ? next : {}), lastDetailsSyncAt: new Date(), lastSyncedAt: new Date() },
+      data: {
+        ...(changed ? next : {}),
+        ...(filled.length ? { fieldSources: stampFieldSources(spot.fieldSources, filled, "SERPAPI", null) } : {}),
+        lastDetailsSyncAt: new Date(),
+        lastSyncedAt: new Date(),
+      },
     });
     await prisma.externalPlace.update({ where: { id: ext.id }, data: { lastSyncedAt: new Date(), rawName: place.name } });
     await prisma.apiSyncJob.update({
       where: { id: job.id },
-      data: { status: "COMPLETED", finishedAt: new Date(), itemsProcessed: 1, itemsUpdated: changed ? 1 : 0 },
+      data: { status: "COMPLETED", finishedAt: new Date(), itemsProcessed: 1, itemsUpdated: changed ? 1 : 0, itemsSkipped: proposed },
     });
-    return { success: true, changed, message: changed ? "Details updated" : "No changes" };
+    const parts = [changed ? "Details updated" : "No changes"];
+    if (proposed) parts.push(`${proposed} differing value${proposed > 1 ? "s" : ""} sent for review`);
+    return { success: true, changed, message: parts.join(" · ") };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     await prisma.apiSyncJob.update({ where: { id: job.id }, data: { status: "FAILED", finishedAt: new Date(), error: msg } });

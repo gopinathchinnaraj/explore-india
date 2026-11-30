@@ -14,7 +14,7 @@ import { requireAdminApi } from "@/lib/auth/api-guard";
 import { isRateLimitError } from "@/lib/services/syncService";
 
 export async function POST(request: NextRequest) {
-  const guard = await requireAdminApi();
+  const guard = await requireAdminApi("sync.run");
   if (!guard.authorized) return guard.response;
 
   try {

@@ -6,7 +6,7 @@ import prisma from "@/lib/db/prisma";
 import { enrichMissingResources, refreshNearbyAround } from "./syncService";
 import { computeNearbyForSpots } from "./spotService";
 
-export const SPOT_STATUSES = ["DISCOVERED", "PENDING_REVIEW", "APPROVED", "REJECTED", "ARCHIVED"] as const;
+export const SPOT_STATUSES = ["DISCOVERED", "DRAFT", "PENDING_REVIEW", "APPROVED", "REJECTED", "ARCHIVED"] as const;
 export type SpotStatus = (typeof SPOT_STATUSES)[number];
 
 export function isSpotStatus(value: unknown): value is SpotStatus {
