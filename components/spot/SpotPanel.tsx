@@ -29,6 +29,7 @@ import { imageIdentity } from "@/lib/media/image";
 import { youtubeSearchUrl } from "@/lib/media/youtube";
 import { primaryCategory, categoryStyle } from "@/lib/categories";
 import type { MapSpot, SpotPhoto, SpotReview, SpotVideo, NearbySpot, ReviewSortOrder } from "@/types/spot";
+import { track } from "@/lib/analytics/client";
 
 type Tab = "overview" | "photos" | "reviews" | "videos" | "nearby";
 
@@ -98,6 +99,7 @@ export default function SpotPanel({ spot, onClose, onSelectSpot, onSelectDestina
   // The parent keys this panel by spot slug, so state starts fresh for each spot.
   useEffect(() => {
     let cancelled = false;
+    track("spot_view", { spotId: spot.id, destinationId: spot.destination.id });
     const get = (path: string) => fetch(`/api/spots/${spot.slug}${path}`).then((r) => r.json());
     get("").then((d) => !cancelled && setDetail(d.spot || null)).catch(() => {});
     get("/photos?limit=40").then((d) => !cancelled && setPhotos(d.photos || [])).catch(() => !cancelled && setPhotos([]));
@@ -106,7 +108,7 @@ export default function SpotPanel({ spot, onClose, onSelectSpot, onSelectDestina
     return () => {
       cancelled = true;
     };
-  }, [spot.slug]);
+  }, [spot.slug, spot.id, spot.destination.id]);
 
   useEffect(() => {
     let cancelled = false;
@@ -392,7 +394,7 @@ export default function SpotPanel({ spot, onClose, onSelectSpot, onSelectDestina
             ) : videos.length === 0 ? (
               <Empty icon={<PlayCircle size={26} />} text="No travel videos saved for this place yet." />
             ) : (
-              <VideoList videos={videos} />
+              <VideoList videos={videos} spotId={spot.id} />
             )}
             {videos !== null && (
               <a className="gs-yt-btn" href={youtubeUrl} target="_blank" rel="noopener noreferrer">
@@ -527,7 +529,7 @@ function ReviewItem({ r }: { r: SpotReview }) {
   );
 }
 
-function VideoList({ videos }: { videos: SpotVideo[] }) {
+function VideoList({ videos, spotId }: { videos: SpotVideo[]; spotId: number }) {
   const [playing, setPlaying] = useState<string | null>(null);
   return (
     <>
@@ -548,6 +550,7 @@ function VideoList({ videos }: { videos: SpotVideo[] }) {
           href={v.videoUrl}
           onClick={(e) => {
             e.preventDefault();
+            track("video_click", { spotId, value: v.videoId });
             setPlaying(v.videoId);
           }}
         >

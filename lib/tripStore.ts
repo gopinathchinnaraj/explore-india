@@ -1,6 +1,8 @@
 // The visitor's trip (saved spot ids), kept in localStorage and exposed as an external
 // store for useSyncExternalStore. Per-browser convenience only — nothing is sent anywhere
-// until the visitor asks for an AI plan.
+// until the visitor asks for an AI plan (adding a stop sends only an anonymous count).
+
+import { track } from "@/lib/analytics/client";
 
 const KEY = "explore-india-trip";
 const listeners = new Set<() => void>();
@@ -45,6 +47,7 @@ export const tripStore = {
   getServer: () => EMPTY,
   toggle(id: number) {
     const ids = read();
+    if (!ids.includes(id)) track("trip_add", { spotId: id });
     write(ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id].slice(0, 14));
   },
   remove(id: number) {

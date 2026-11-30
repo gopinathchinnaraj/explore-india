@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { track } from "@/lib/analytics/client";
 import { X, Sparkles, ArrowUp, ArrowDown, Trash2, Wand2, Backpack, Route, LoaderCircle, Lightbulb, RotateCcw } from "lucide-react";
 import SmartImage from "@/components/common/SmartImage";
 import { primaryCategory } from "@/lib/categories";
@@ -73,6 +74,7 @@ export default function TripPanel({
   }
 
   async function planWithAI() {
+    track("itinerary_create", { value: String(stops.length) });
     setPlanning(true);
     setError(null);
     try {

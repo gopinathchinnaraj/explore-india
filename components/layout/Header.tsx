@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { track } from "@/lib/analytics/client";
 import Link from "next/link";
 import { Compass, Search, Sparkles, X, MapPin, Star, Navigation, Dices, Route, Backpack } from "lucide-react";
 import SmartImage from "@/components/common/SmartImage";
@@ -114,6 +115,13 @@ export default function Header({
     };
   }, [trimmed]);
   const geoPlaces = useMemo(() => (geo.q === trimmed ? geo.places : []), [geo, trimmed]);
+
+  // Count a search once the visitor pauses typing (query text only, truncated)
+  useEffect(() => {
+    if (trimmed.length < 3) return;
+    const t = setTimeout(() => track("search", { value: trimmed.toLowerCase() }), 1500);
+    return () => clearTimeout(t);
+  }, [trimmed]);
 
   // Instant search over the approved data already loaded for the map
   const results = useMemo<Result[]>(() => {

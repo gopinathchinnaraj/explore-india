@@ -24,6 +24,7 @@ import type { MapSpot } from "@/types/spot";
 import SmartImage from "@/components/common/SmartImage";
 import { primaryCategory } from "@/lib/categories";
 import { youtubeSearchUrl } from "@/lib/media/youtube";
+import { track } from "@/lib/analytics/client";
 
 interface NearbyDest extends DestinationSummary {
   distanceKm: number;
@@ -131,6 +132,10 @@ export default function DestinationPanel({
   const [saved, setSaved] = useState(false);
 
   const slug = destination.slug;
+
+  useEffect(() => {
+    track("destination_view", { destinationId: destination.id });
+  }, [destination.id]);
 
   // Reset when destination changes
   useEffect(() => {

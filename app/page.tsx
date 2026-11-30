@@ -18,6 +18,7 @@ import { tripStore } from "@/lib/tripStore";
 import type { MapSpot } from "@/types/spot";
 import type { DestinationSummary } from "@/types/destination";
 import "./explore.css";
+import { captureCampaign, track } from "@/lib/analytics/client";
 
 type Selection = { kind: "spot"; slug: string } | { kind: "destination"; slug: string } | null;
 
@@ -135,6 +136,8 @@ export default function HomePage() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    captureCampaign();
+    track("landing");
     const s = params.get("spot");
     const d = params.get("dest");
     if (s) pendingDeepLink.current = { kind: "spot", slug: s };

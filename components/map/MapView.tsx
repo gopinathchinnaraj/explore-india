@@ -14,6 +14,7 @@ import type { MapSpot } from "@/types/spot";
 import type { DestinationSummary } from "@/types/destination";
 import { primaryCategory } from "@/lib/categories";
 import { sizedImageUrl } from "@/lib/media/image";
+import { track } from "@/lib/analytics/client";
 
 /**
  * Camera moves resolve when the map comes to rest: `true` if this move finished,
@@ -363,6 +364,7 @@ export default function MapView({
     el.addEventListener("click", (e) => {
       e.stopPropagation();
       closePreview();
+      track("marker_click", { spotId: spot.id });
       callbacks.current.onSelectSpot(spot);
     });
 
