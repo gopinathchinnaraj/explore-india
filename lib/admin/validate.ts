@@ -18,7 +18,7 @@ export class FieldErrors {
 
 /** undefined = not provided (leave as is); null = cleared. */
 export function optString(e: FieldErrors, body: Record<string, unknown>, field: string, max = 500): string | null | undefined {
-  if (!(field in body)) return undefined;
+  if (!(field in body) || body[field] === undefined) return undefined;
   const v = body[field];
   if (v === null || v === "") return null;
   if (typeof v !== "string" && typeof v !== "number") {
@@ -49,7 +49,7 @@ export function optNumber(
   field: string,
   opts: { min?: number; max?: number; int?: boolean } = {}
 ): number | null | undefined {
-  if (!(field in body)) return undefined;
+  if (!(field in body) || body[field] === undefined) return undefined;
   const v = body[field];
   if (v === null || v === "") return null;
   const n = typeof v === "number" ? v : Number(String(v).trim());
@@ -73,7 +73,7 @@ export function optNumber(
 }
 
 export function optBool(body: Record<string, unknown>, field: string): boolean | undefined {
-  if (!(field in body)) return undefined;
+  if (!(field in body) || body[field] === undefined) return undefined;
   const v = body[field];
   return v === true || v === "true" || v === 1 || v === "1" || v === "yes";
 }
@@ -111,7 +111,7 @@ export function optEnum<T extends string>(e: FieldErrors, body: Record<string, u
 }
 
 export function optIdList(e: FieldErrors, body: Record<string, unknown>, field: string): number[] | undefined {
-  if (!(field in body)) return undefined;
+  if (!(field in body) || body[field] === undefined) return undefined;
   const v = body[field];
   if (!Array.isArray(v)) {
     e.add(field, "must be a list");

@@ -7,6 +7,7 @@ import type { AdminActor } from "@/lib/auth/server";
 import { logActivity } from "./activity";
 import { updateSpot } from "./spotAdmin";
 import { updateDestination } from "./destinationAdmin";
+import { SOURCE_LABELS } from "./constants";
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const asJson = (v: unknown) => (v === undefined ? Prisma.JsonNull : (JSON.parse(JSON.stringify(v)) as Prisma.InputJsonValue));
@@ -60,7 +61,7 @@ export async function resolveProposal(id: number, action: "accept" | "dismiss", 
       if (existing) await prisma.spotFact.update({ where: { id: existing.id }, data: { content: String(value), source: "AI_GENERATED" } });
       else await prisma.spotFact.create({ data: { spotId: p.entityId, factType: "ai_review_summary", title: "AI summary of reviews", content: String(value), source: "AI_GENERATED" } });
     } else if (p.entityType === "spot") {
-      const r = await updateSpot(p.entityId, { [p.field]: value }, actor, { source: p.source, description: `Accepted ${p.source} suggestion for ${p.field}` });
+      const r = await updateSpot(p.entityId, { [p.field]: value }, actor, { source: p.source, description: `Accepted ${SOURCE_LABELS[p.source] || p.source} suggestion for ${p.field}` });
       if (r.notFound) return { error: "Spot not found", status: 404 };
       if (r.errors) return { error: r.errors.message, status: 400 };
     } else if (p.entityType === "destination") {
