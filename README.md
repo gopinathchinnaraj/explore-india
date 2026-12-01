@@ -209,6 +209,8 @@ Explore India is designed to support categories such as:
 
 ## 🚀 Getting Started
 
+> **Hosting in production?** Follow [docs/DEPLOY-AWS.md](docs/DEPLOY-AWS.md) — a step-by-step guide for AWS (EC2 + S3, next to the Neon database). Copy `.env.example` to `.env.local` for local development.
+
 ### Prerequisites
 
 -   Node.js and npm
